@@ -331,6 +331,22 @@ func (h *HATrigger) Send(ctx context.Context, m Message) error {
 	}, header("Authorization", "Bearer "+*h.HA_Token), expectStatus(200, 201))
 }
 
+// sends message chunks for Discord
+func sendDiscordChunks(ctx context.Context, chunks []string, dAuth string, url string) error {
+	var errs error = nil
+	for _, chunk := range chunks {
+		if err := postJSON(ctx, url, map[string]any{
+			"content": chunk,
+		}, header("Authorization", dAuth), expectStatus(200)); err != nil {
+			errs = errors.Join(errs, err)
+			if ctx.Err() != nil {
+				break
+			}
+		}
+	}
+	return errs
+}
+
 func (d *DiscordTrigger) Send(ctx context.Context, m Message) error {
 	if !d.IsConfigured() {
 		return errors.New("discord trigger is not configured")
@@ -358,7 +374,6 @@ func (d *DiscordTrigger) Send(ctx context.Context, m Message) error {
 	}
 
 	url := fmt.Sprintf("https://discord.com/api/channels/%s/messages", *d.Discord_Channel)
-	return postJSON(ctx, url, map[string]any{
-		"content": content,
-	}, header("Authorization", *d.Discord_Auth), expectStatus(200))
+	chunks := chunkMessage(content, 2000)
+	return sendDiscordChunks(ctx, chunks, *d.Discord_Auth, url)
 }
