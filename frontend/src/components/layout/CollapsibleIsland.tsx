@@ -1,7 +1,7 @@
-import { useState } from "react";
 import type { ReactNode } from "react";
+import usePersistentState from "../../hooks/usePersistentState";
 
-const STORAGE_PREFIX = "goUp_island_open:";
+const OPEN_VALUES = [true, false] as const;
 
 interface CollapsibleIslandProps {
   /** Also identifies the saved open/closed state, so it must be unique across the app. */
@@ -17,17 +17,13 @@ export default function CollapsibleIsland({
   headerAction,
   defaultOpen = true,
 }: CollapsibleIslandProps) {
-  const storageKey = `${STORAGE_PREFIX}${title}`;
-  const [open, setOpen] = useState(() => {
-    const stored = localStorage.getItem(storageKey);
-    return stored !== null ? stored === "true" : defaultOpen;
-  });
+  const [open, setOpen] = usePersistentState<boolean>(
+    `island.open:${title}`,
+    defaultOpen,
+    OPEN_VALUES,
+  );
 
-  const toggle = () => {
-    const next = !open;
-    localStorage.setItem(storageKey, String(next));
-    setOpen(next);
-  };
+  const toggle = () => setOpen(!open);
 
   return (
     <div className="bg-surface rounded-2xl border border-border shadow-md mb-6 lg:mb-8 transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-lg">

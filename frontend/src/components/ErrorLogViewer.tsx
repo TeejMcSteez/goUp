@@ -1,10 +1,21 @@
-import { useState } from "react";
 import useErrorData from "../hooks/useErrorData";
 import useServiceName from "../hooks/useServiceName";
+import usePersistentState from "../hooks/usePersistentState";
+
+const LIMIT_VALUES = [10, 50, 100, 0] as const;
+const SORT_VALUES = ["desc", "asc"] as const;
 
 export default function ErrorLogViewer() {
-  const [limit, setLimit] = useState(100);
-  const [sortOrder, setSortOrder] = useState("desc");
+  const [limit, setLimit] = usePersistentState<number>(
+    "errorLog.limit",
+    100,
+    LIMIT_VALUES,
+  );
+  const [sortOrder, setSortOrder] = usePersistentState<string>(
+    "errorLog.sortOrder",
+    "desc",
+    SORT_VALUES,
+  );
   const { data: errors, loading, error } = useErrorData(limit, sortOrder);
   const { formatName } = useServiceName();
 

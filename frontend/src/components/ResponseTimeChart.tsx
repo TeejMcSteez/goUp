@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import UplotReact from "uplot-react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
@@ -6,6 +6,7 @@ import useResponseTimeSeries, {
   type ResponseTimeRange,
 } from "../hooks/useResponseTimeSeries";
 import useElementWidth from "../hooks/useElementWidth";
+import usePersistentState from "../hooks/usePersistentState";
 
 const CHART_HEIGHT = 300;
 
@@ -18,6 +19,8 @@ const RANGE_OPTIONS: { label: string; value: ResponseTimeRange }[] = [
   { label: "Month", value: "month" },
   { label: "Year", value: "year" },
 ];
+
+const RANGE_VALUES = RANGE_OPTIONS.map((o) => o.value);
 
 const PALETTE = [
   "rgb(167, 139, 250)",
@@ -68,7 +71,11 @@ function buildOptions(names: string[], width: number): uPlot.Options {
 }
 
 export default function ResponseTimeChart() {
-  const [range, setRange] = useState<ResponseTimeRange>("");
+  const [range, setRange] = usePersistentState<ResponseTimeRange>(
+    "responseTimeChart.range",
+    "",
+    RANGE_VALUES,
+  );
   const { data: series, loading, error } = useResponseTimeSeries(range);
   const [containerRef, width] = useElementWidth<HTMLDivElement>();
 

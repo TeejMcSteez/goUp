@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import UplotReact from "uplot-react";
 import uPlot, { type AlignedData } from "uplot";
 import "uplot/dist/uPlot.min.css";
 import useUptimeData, { type UptimeRange } from "../hooks/useUptimeData";
 import useElementWidth from "../hooks/useElementWidth";
+import usePersistentState from "../hooks/usePersistentState";
 import type { UptimeChartData } from "../types";
 
 const CHART_HEIGHT = 400;
@@ -20,6 +21,8 @@ const RANGE_OPTIONS: { label: string; value: UptimeRange }[] = [
   { label: "Month", value: "month" },
   { label: "Year", value: "year" },
 ];
+
+const RANGE_VALUES = RANGE_OPTIONS.map((o) => o.value);
 
 const bars = uPlot.paths.bars!({ size: [0.6, 100] });
 
@@ -66,7 +69,11 @@ function buildOptions(chartData: UptimeChartData, width: number): uPlot.Options 
 }
 
 export default function UptimeChart() {
-  const [range, setRange] = useState<UptimeRange>("");
+  const [range, setRange] = usePersistentState<UptimeRange>(
+    "uptimeChart.range",
+    "",
+    RANGE_VALUES,
+  );
   const { data: chartData, loading, error } = useUptimeData(range);
 
   const [containerRef, width] = useElementWidth<HTMLDivElement>();
