@@ -4,7 +4,7 @@ interface ServiceControlsProps {
   searchTerm: string;
   setSearchTerm: Dispatch<SetStateAction<string>>;
   sortKey: string;
-  setSortKey: Dispatch<SetStateAction<string>>;
+  setSortKey: (next: string) => void;
 }
 
 export default function ServiceControls({

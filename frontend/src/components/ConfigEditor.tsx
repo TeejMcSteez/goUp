@@ -1,10 +1,10 @@
-import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useConfigData } from "../hooks/useConfigData";
 import { refreshLiveQueries } from "../hooks/liveConnection";
 import ServicesPanel from "./config/ServicesPanel";
 import DatabasePanel from "./config/DatabasePanel";
 import Triggers from "./config/Triggers";
+import usePersistentState from "../hooks/usePersistentState";
 
 interface Section {
   id: string;
@@ -17,9 +17,15 @@ const SECTIONS: Section[] = [
   { id: "database", label: "Database" },
 ];
 
+const SECTION_IDS = SECTIONS.map((s) => s.id);
+
 export default function ConfigEditor() {
   const { config, loading, error, refresh } = useConfigData();
-  const [activeSection, setActiveSection] = useState("services");
+  const [activeSection, setActiveSection] = usePersistentState<string>(
+    "configEditor.section",
+    "services",
+    SECTION_IDS,
+  );
   const queryClient = useQueryClient();
 
   // service edits change what the service views show, so don't wait for

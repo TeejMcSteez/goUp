@@ -1,4 +1,4 @@
-import { useState } from "react";
+import usePersistentState from "../../hooks/usePersistentState";
 import type { AppConfig } from "../../types";
 import MQTTPanel from "./MQTTPanel";
 import WebhookPanel from "./WebhookPanel";
@@ -29,13 +29,15 @@ const TABS = [
 
 type Tab = (typeof TABS)[number]["id"];
 
+const TAB_IDS = TABS.map((t) => t.id);
+
 const tabBtn = (active: boolean) =>
   `px-4 py-1.5 text-[0.85rem] font-medium rounded-md border-none cursor-pointer transition-all duration-200 ${
     active ? "bg-surface text-primary" : "bg-transparent text-muted hover:text-fg"
   }`;
 
 export default function Triggers({ config, onRefresh }: TriggersProps) {
-  const [tab, setTab] = useState<Tab>("global");
+  const [tab, setTab] = usePersistentState<Tab>("triggers.tab", "global", TAB_IDS);
 
   return (
     <div className="flex flex-col gap-4">

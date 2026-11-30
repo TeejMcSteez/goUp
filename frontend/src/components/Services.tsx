@@ -2,11 +2,18 @@ import { useState, useMemo } from "react";
 import useServiceData from "../hooks/useServiceData";
 import ServiceCard from "./features/services/ServiceCard";
 import ServiceControls from "./features/services/ServiceControls";
+import usePersistentState from "../hooks/usePersistentState";
+
+const SORT_KEYS = ["name", "status"] as const;
 
 export default function Services() {
   const { data: services, loading, error } = useServiceData();
   const [searchTerm, setSearchTerm] = useState("");
-  const [sortKey, setSortKey] = useState("name");
+  const [sortKey, setSortKey] = usePersistentState<string>(
+    "services.sortKey",
+    "name",
+    SORT_KEYS,
+  );
 
   const sortedAndFilteredServices = useMemo(() => {
     if (!services || services.length === 0) return [];
