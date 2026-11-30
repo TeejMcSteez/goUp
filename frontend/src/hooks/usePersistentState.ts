@@ -7,7 +7,7 @@ const STORAGE_PREFIX = "goUp_state:";
  * reloads. `allowed` guards against stale/tampered stored values: anything
  * not in the list falls back to `defaultValue`.
  */
-export default function usePersistentState<T extends string | number>(
+export default function usePersistentState<T extends string | number | boolean>(
   key: string,
   defaultValue: T,
   allowed: readonly T[],
