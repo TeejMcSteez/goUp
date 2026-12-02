@@ -63,13 +63,10 @@ func GetSizeFromString(str string) (float64, error) {
 			slog.Warn("Database size must be at least 4KB, returning 4KB")
 			return 4 * 1000, fmt.Errorf("database size must be at least 4KB")
 		}
-		slog.Info("Set max database size", "size", number, "unit", sizeUnit)
 		return number * 1000, nil
 	case "mb":
-		slog.Info("Set max database size", "size", number, "unit", sizeUnit)
 		return number * 1e6, nil
 	case "gb":
-		slog.Info("Set max database size", "size", number, "unit", sizeUnit)
 		return number * 1e9, nil
 	default:
 		slog.Warn("Invalid size unit, defaulting to 1GB", "unit", sizeUnit)
