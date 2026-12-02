@@ -1,7 +1,6 @@
 package utils
 
 import (
-	"database/sql"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -149,17 +148,14 @@ func AddConfigDiscordTrigger(config *Config, newDiscord DiscordTrigger) (*Config
 	return setTrigger(config, &config.Triggers.Discord, newDiscord, "discord")
 }
 
-func UpdateConfigService(conf *Config, oldName string, updated Service, db *sql.DB) (*Config, error) {
+// UpdateConfigService replaces oldName with updated. Database rows for a
+// rename are moved by the store subscriber (DbSyncServices), not here.
+func UpdateConfigService(conf *Config, oldName string, updated Service) (*Config, error) {
 	if conf == nil {
 		return nil, fmt.Errorf("config is nil")
 	}
 	if _, exists := conf.Services[oldName]; !exists {
 		return nil, fmt.Errorf("service %q not found", oldName)
-	}
-	if oldName != updated.Name {
-		if err := DbServiceRename(db, oldName, updated.Name); err != nil {
-			return nil, fmt.Errorf("failed to rename service in database: %w", err)
-		}
 	}
 	delete(conf.Services, oldName)
 
@@ -167,7 +163,9 @@ func UpdateConfigService(conf *Config, oldName string, updated Service, db *sql.
 	return conf, nil
 }
 
-func DeleteConfigService(config *Config, serviceToDelete Service, db *sql.DB) (*Config, error) {
+// DeleteConfigService removes a service from config. Its database rows are
+// dropped by the store subscriber (DbSyncServices).
+func DeleteConfigService(config *Config, serviceToDelete Service) (*Config, error) {
 	if config == nil {
 		return nil, fmt.Errorf("config is nil")
 	}
