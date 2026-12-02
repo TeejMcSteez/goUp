@@ -918,17 +918,48 @@ paths:
       summary: Set webhook trigger configuration
       tags:
       - config
+  /api/db/backup:
+    get:
+      description: Creates a consistent snapshot of the whole SQLite database (VACUUM
+        INTO) and returns it as a file download.
+      produces:
+      - application/vnd.sqlite3
+      responses:
+        "200":
+          description: SQLite database file
+          headers:
+            Content-Disposition:
+              description: attachment; filename=goup-backup-<timestamp>.db
+              type: string
+          schema:
+            type: file
+        "405":
+          description: method not allowed
+          schema:
+            type: string
+        "500":
+          description: internal server error
+          schema:
+            type: string
+      summary: Download a database backup
+      tags:
+      - database
   /api/db/clear:
     post:
+      description: Deletes all stored check and TLS data. Irreversible.
       produces:
       - application/json
       responses:
         "200":
-          description: OK
+          description: '{\"ok\": true}'
           schema:
             additionalProperties:
               type: boolean
             type: object
+        "405":
+          description: method not allowed
+          schema:
+            type: string
         "500":
           description: internal server error
           schema:
@@ -938,6 +969,7 @@ paths:
       - database
   /api/db/persist:
     get:
+      description: Returns true when data is kept in the database across restarts.
       produces:
       - application/json
       responses:
@@ -945,19 +977,21 @@ paths:
           description: persistence enabled
           schema:
             type: boolean
-        "500":
-          description: internal server error
+        "405":
+          description: method not allowed
           schema:
             type: string
       summary: Get whether database persistence is enabled
       tags:
       - database
     post:
-      produces:
-      - application/json
+      description: Flips the persistence setting in the config. Returns an empty body
+        on success.
       responses:
         "200":
-          description: empty body
+          description: persistence toggled
+        "405":
+          description: method not allowed
           schema:
             type: string
         "500":
@@ -969,6 +1003,8 @@ paths:
       - database
   /api/db/size:
     get:
+      description: Returns the database file size in bytes for regular files; system-dependent
+        for others (see https://pkg.go.dev/io/fs#FileInfo.Size).
       produces:
       - application/json
       responses:
@@ -976,12 +1012,15 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/utils.DatabaseSizePayload'
+        "405":
+          description: method not allowed
+          schema:
+            type: string
         "500":
           description: internal server error
           schema:
             type: string
-      summary: Get database file size in bytes for regular files; system-dependent
-        for others https://pkg.go.dev/io/fs#FileInfo.Size
+      summary: Get database file size
       tags:
       - database
   /api/errors:

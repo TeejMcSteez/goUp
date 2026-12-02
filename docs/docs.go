@@ -1034,8 +1034,47 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/db/backup": {
+            "get": {
+                "description": "Creates a consistent snapshot of the whole SQLite database (VACUUM INTO) and returns it as a file download.",
+                "produces": [
+                    "application/vnd.sqlite3"
+                ],
+                "tags": [
+                    "database"
+                ],
+                "summary": "Download a database backup",
+                "responses": {
+                    "200": {
+                        "description": "SQLite database file",
+                        "schema": {
+                            "type": "file"
+                        },
+                        "headers": {
+                            "Content-Disposition": {
+                                "type": "string",
+                                "description": "attachment; filename=goup-backup-\u003ctimestamp\u003e.db"
+                            }
+                        }
+                    },
+                    "405": {
+                        "description": "method not allowed",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/api/db/clear": {
             "post": {
+                "description": "Deletes all stored check and TLS data. Irreversible.",
                 "produces": [
                     "application/json"
                 ],
@@ -1045,12 +1084,18 @@ const docTemplate = `{
                 "summary": "Clear all data from the database",
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "{\\\"ok\\\": true}",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
                                 "type": "boolean"
                             }
+                        }
+                    },
+                    "405": {
+                        "description": "method not allowed",
+                        "schema": {
+                            "type": "string"
                         }
                     },
                     "500": {
@@ -1064,6 +1109,7 @@ const docTemplate = `{
         },
         "/api/db/persist": {
             "get": {
+                "description": "Returns true when data is kept in the database across restarts.",
                 "produces": [
                     "application/json"
                 ],
@@ -1078,8 +1124,8 @@ const docTemplate = `{
                             "type": "boolean"
                         }
                     },
-                    "500": {
-                        "description": "internal server error",
+                    "405": {
+                        "description": "method not allowed",
                         "schema": {
                             "type": "string"
                         }
@@ -1087,16 +1133,17 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "produces": [
-                    "application/json"
-                ],
+                "description": "Flips the persistence setting in the config. Returns an empty body on success.",
                 "tags": [
                     "database"
                 ],
                 "summary": "Toggle database persistence",
                 "responses": {
                     "200": {
-                        "description": "empty body",
+                        "description": "persistence toggled"
+                    },
+                    "405": {
+                        "description": "method not allowed",
                         "schema": {
                             "type": "string"
                         }
@@ -1112,18 +1159,25 @@ const docTemplate = `{
         },
         "/api/db/size": {
             "get": {
+                "description": "Returns the database file size in bytes for regular files; system-dependent for others (see https://pkg.go.dev/io/fs#FileInfo.Size).",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "database"
                 ],
-                "summary": "Get database file size in bytes for regular files; system-dependent for others https://pkg.go.dev/io/fs#FileInfo.Size",
+                "summary": "Get database file size",
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/utils.DatabaseSizePayload"
+                        }
+                    },
+                    "405": {
+                        "description": "method not allowed",
+                        "schema": {
+                            "type": "string"
                         }
                     },
                     "500": {
