@@ -178,18 +178,13 @@ func (s *Server) configServicePut(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if err := s.edit(func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigService(c, payload.OldName, payload.Service, s.db)
+		return utils.UpdateConfigService(c, payload.OldName, payload.Service)
 	}); err != nil {
 		slog.Error("Error updating config service", "error", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-
-	if err := utils.UpdateServiceTls(s.db, payload.OldName, payload.Service.Name); err != nil {
-		slog.Error("Error updating TLS service name", "error", err)
-		http.Error(w, "failed to update TLS certificate for service", http.StatusInternalServerError)
-		return
-	}
+	// database rename is handled by the DbSyncServices store subscriber
 	writeOK(w)
 }
 
@@ -209,27 +204,13 @@ func (s *Server) configServiceDelete(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if err := s.edit(func(c *utils.Config) (*utils.Config, error) {
-		return utils.DeleteConfigService(c, service, s.db)
+		return utils.DeleteConfigService(c, service)
 	}); err != nil {
 		slog.Error("Error deleting config service", "error", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	err := utils.DbServiceDelete(s.db, service)
-	if err != nil {
-		slog.Error("failed to delete service in datbase", "ERROR", err)
-		http.Error(w, "failed to delete service in database", http.StatusInternalServerError)
-		return
-	}
-	// delete TLS data for that service as well
-	if err := utils.DbServiceTlsDelete(s.db, service); err != nil {
-		slog.Error("Error deleting tls for service", "error", err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := utils.DbGarbageCollect(s.db, s.store.Get()); err != nil {
-		slog.Warn("GC failed after deleting service", "error", err)
-	}
+	// row + TLS cleanup is handled by the DbSyncServices store subscriber
 	writeOK(w)
 }
 
