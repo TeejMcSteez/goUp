@@ -15,7 +15,6 @@ import (
 	"goUp/utils"
 	"goUp/workers"
 	"log"
-	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -58,11 +57,9 @@ func main() {
 	cfgStore.Subscribe(func(_, new *utils.Config) {
 		hub.Broadcast([]byte(`{"message": "configuration updated"}`))
 	})
-	// collect removed services from database on configuration change
-	cfgStore.Subscribe(func(_, new *utils.Config) {
-		if err := utils.DbGarbageCollect(db, new); err != nil {
-			slog.Error("failed to garbage collect database on store update", "ERROR", err)
-		}
+	// move renamed / drop removed services in the database on configuration change
+	cfgStore.Subscribe(func(old, new *utils.Config) {
+		utils.DbSyncServices(db, old, new)
 	})
 	defer sch.Stop()
 	if garabgeCollectErr := utils.DbGarbageCollect(db, cfgStore.Get()); garabgeCollectErr != nil {
