@@ -700,3 +700,23 @@ func CheckDatabaseHealth(ctx context.Context, db *sql.DB) error {
 
 	return nil
 }
+
+// CreateDatabaseBackup writes a consistent snapshot of the whole database
+// (all tables) to a new timestamped file. VACUUM INTO's optional schema name
+// refers to an attached database ("main" = primary db file), not a table.
+// VACUUM INTO fails if the target file already exists.
+func CreateDatabaseBackup(db *sql.DB) (string, error) {
+	path := fmt.Sprintf("goup-backup-%s.db", time.Now().Format("20060102-150405"))
+	if err := BackupDatabaseTo(db, path); err != nil {
+		return "", err
+	}
+	slog.Info("Database backup created", "path", path)
+	return path, nil
+}
+
+// BackupDatabaseTo snapshots the whole database into path.
+// path must not exist or must be an empty file (SQLite VACUUM INTO rule).
+func BackupDatabaseTo(db *sql.DB, path string) error {
+	_, err := db.Exec(`VACUUM main INTO ?`, path)
+	return err
+}
