@@ -76,6 +76,7 @@ func (s *Server) Start() error {
 		"/api/db/size":               s.GetDatabaseSize,
 		"/api/db/persist":            s.GetDatabasePersistence,
 		"/api/db/clear":              s.ClearDatabase,
+		"/api/db/backup":             s.GetDbBackup,
 		"/api/config":                s.ReadConfigData,
 		"/api/config/service":        s.ConfigServiceApi,
 		"/api/config/service/active": s.ConfigActiveApi,
