@@ -196,3 +196,45 @@ services:
 		t.Errorf("Beta rows after file rename = %d, want 0", n)
 	}
 }
+
+// An API rename that also changes the URL can't be matched by URL; the
+// Renames hint set by UpdateConfigService must still carry the rows over.
+func TestStoreRenameWithURLChangeKeepsRows(t *testing.T) {
+	store, db, _ := setupGCStore(t)
+
+	if err := store.Update(func(c *utils.Config) error {
+		_, err := utils.UpdateConfigService(c, "Beta", utils.Service{Name: "Gamma", URL: "http://gamma.invalid"})
+		return err
+	}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	if n := rowCount(t, db, "Gamma"); n != 1 {
+		t.Errorf("Gamma rows after rename+URL change = %d, want 1", n)
+	}
+	if n := rowCount(t, db, "Beta"); n != 0 {
+		t.Errorf("Beta rows after rename+URL change = %d, want 0", n)
+	}
+}
+
+// The Renames hint is per-change: the next Update's clone must start empty
+// so an old rename is never replayed against an unrelated change.
+func TestRenamesHintNotCarriedIntoNextUpdate(t *testing.T) {
+	store, _, _ := setupGCStore(t)
+
+	if err := store.Update(func(c *utils.Config) error {
+		_, err := utils.UpdateConfigService(c, "Beta", utils.Service{Name: "Gamma", URL: "http://beta.invalid"})
+		return err
+	}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	if err := store.Update(func(c *utils.Config) error {
+		if len(c.Renames) != 0 {
+			t.Errorf("Renames leaked into next Update: %v", c.Renames)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+}
