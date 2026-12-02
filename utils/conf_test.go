@@ -177,10 +177,7 @@ services:
 	current_size := len(conf.Services)
 	serviceToDelete := conf.Services["example"]
 
-	db, cleanupDb := setupTestDB(t)
-	defer cleanupDb()
-
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.DeleteConfigService(c, serviceToDelete, db) }); err != nil {
+	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.DeleteConfigService(c, serviceToDelete) }); err != nil {
 		t.Fatalf("Failed to delete config: %v", err)
 	}
 
@@ -413,12 +410,9 @@ services:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	db, cleanupDB := setupTestDB(t)
-	defer cleanupDB()
-
 	updated := utils.Service{Name: "new-name", URL: "https://example.com"}
 	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigService(c, "old-name", updated, db)
+		return utils.UpdateConfigService(c, "old-name", updated)
 	}); err != nil {
 		t.Fatalf("UpdateConfigService failed: %v", err)
 	}
@@ -453,12 +447,9 @@ services:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	db, cleanupDB := setupTestDB(t)
-	defer cleanupDB()
-
 	updated := utils.Service{Name: "my-svc", URL: "https://new.example.com"}
 	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigService(c, "my-svc", updated, db)
+		return utils.UpdateConfigService(c, "my-svc", updated)
 	}); err != nil {
 		t.Fatalf("UpdateConfigService failed: %v", err)
 	}
@@ -491,11 +482,8 @@ services:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	db, cleanupDB := setupTestDB(t)
-	defer cleanupDB()
-
 	err = apply(conf, func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigService(c, "does-not-exist", utils.Service{Name: "x", URL: "https://x.com"}, db)
+		return utils.UpdateConfigService(c, "does-not-exist", utils.Service{Name: "x", URL: "https://x.com"})
 	})
 	if err == nil {
 		t.Fatal("Expected error for non-existent service, got nil")
@@ -529,9 +517,6 @@ services:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	db, cleanupDB := setupTestDB(t)
-	defer cleanupDB()
-
 	const n = 5
 	var wg sync.WaitGroup
 	errs := make([]error, n)
@@ -542,7 +527,7 @@ services:
 			name := fmt.Sprintf("svc-%d", i)
 			updated := utils.Service{Name: name, URL: fmt.Sprintf("https://updated.example.com/%d", i)}
 			errs[i] = store.Update(func(c *utils.Config) error {
-				_, err := utils.UpdateConfigService(c, name, updated, db)
+				_, err := utils.UpdateConfigService(c, name, updated)
 				return err
 			})
 		}(i)

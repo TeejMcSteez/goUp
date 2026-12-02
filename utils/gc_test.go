@@ -10,11 +10,12 @@ import (
 
 // These tests guard the contract main.go relies on: every config change,
 // whether it comes from a handler (store.Update) or the hot reloader
-// (store.Reload), runs the store's subscribers, so a GC subscriber alone
-// keeps the database clean without mutators calling DbGarbageCollect.
+// (store.Reload), runs the store's subscribers, so the DbSyncServices
+// subscriber alone keeps the database in step without mutators or handlers
+// touching it.
 
 // setupGCStore builds a store and DB in a temp dir with services Alpha and
-// Beta, seeds one row for each, and registers a GC subscriber identical to
+// Beta, seeds one row for each, and registers a sync subscriber identical to
 // the one in main.go. The returned counter records how often it ran.
 func setupGCStore(t *testing.T) (*utils.ConfigStore, *sql.DB, *int) {
 	t.Helper()
@@ -52,11 +53,9 @@ services:
 
 	runs := 0
 	// mirrors the GC subscriber registered in main.go
-	store.Subscribe(func(_, new *utils.Config) {
+	store.Subscribe(func(old, new *utils.Config) {
 		runs++
-		if err := utils.DbGarbageCollect(db, new); err != nil {
-			t.Errorf("DbGarbageCollect in subscriber: %v", err)
-		}
+		utils.DbSyncServices(db, old, new)
 	})
 	return store, db, &runs
 }
@@ -152,15 +151,15 @@ func TestStoreReloadSkipsOwnWriteNoDoubleGC(t *testing.T) {
 	}
 }
 
-// A rename (configServicePut) moves rows inside the Update closure, before
-// subscribers run, so GC must keep the renamed rows rather than delete them.
+// A rename (configServicePut) only edits config; the subscriber must detect
+// it (same URL, new name) and move the rows rather than delete them.
 func TestStoreRenameSurvivesGC(t *testing.T) {
 	store, db, _ := setupGCStore(t)
 
 	if err := store.Update(func(c *utils.Config) error {
 		renamed := c.Services["Beta"]
 		renamed.Name = "Gamma"
-		_, err := utils.UpdateConfigService(c, "Beta", renamed, db)
+		_, err := utils.UpdateConfigService(c, "Beta", renamed)
 		return err
 	}); err != nil {
 		t.Fatalf("Update: %v", err)
@@ -171,5 +170,29 @@ func TestStoreRenameSurvivesGC(t *testing.T) {
 	}
 	if n := rowCount(t, db, "Beta"); n != 0 {
 		t.Errorf("Beta rows after rename = %d, want 0", n)
+	}
+}
+
+// Renaming a service by editing the file (same URL, new key) must carry its
+// rows over to the new name via the Reload path.
+func TestStoreReloadRenameKeepsRows(t *testing.T) {
+	store, db, _ := setupGCStore(t)
+
+	writeYML(t, store.Path(), "db_path: "+*store.Get().Database_Location+`
+services:
+  Alpha:
+    url: http://alpha.invalid
+  Gamma:
+    url: http://beta.invalid
+`)
+	if _, err := store.Reload(); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+
+	if n := rowCount(t, db, "Gamma"); n != 1 {
+		t.Errorf("Gamma rows after file rename = %d, want 1", n)
+	}
+	if n := rowCount(t, db, "Beta"); n != 0 {
+		t.Errorf("Beta rows after file rename = %d, want 0", n)
 	}
 }
