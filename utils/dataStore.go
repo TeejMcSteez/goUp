@@ -624,14 +624,6 @@ func DbServiceRename(db *sql.DB, oldName string, newName string) error {
 
 	slog.Info("Renamed service in database", "old_name", oldName, "new_name", newName)
 
-	// Removes any orphan rows written under the old name by a concurrent
-	// insert that raced with the rename above.
-	if err := q.DeleteService(ctx, sql.NullString{String: oldName, Valid: true}); err != nil {
-		return err
-	}
-
-	slog.Info("Removed all orphan rows in database", "old_name", oldName)
-
 	return nil
 }
 
