@@ -635,6 +635,30 @@ func DbServiceRename(db *sql.DB, oldName string, newName string) error {
 	return nil
 }
 
+// DbSyncServices applies a config change to the database: renamed services
+// keep their history under the new name, removed services lose their rows
+// and TLS status. Register it as a ConfigStore subscriber so handler edits
+// (Update) and file edits (Reload) are handled the same way.
+func DbSyncServices(db *sql.DB, old, new *Config) {
+	d := DiffServices(old, new)
+	for oldName, newName := range d.Renamed {
+		if err := DbServiceRename(db, oldName, newName); err != nil {
+			slog.Error("rename service rows", "old_name", oldName, "new_name", newName, "ERROR", err)
+		}
+		if err := UpdateServiceTls(db, oldName, newName); err != nil {
+			slog.Error("rename service tls", "old_name", oldName, "new_name", newName, "ERROR", err)
+		}
+	}
+	for _, svc := range d.Removed {
+		if err := DbServiceDelete(db, svc); err != nil {
+			slog.Error("delete service rows", "service", svc.Name, "ERROR", err)
+		}
+		if err := DbServiceTlsDelete(db, svc); err != nil {
+			slog.Error("delete service tls", "service", svc.Name, "ERROR", err)
+		}
+	}
+}
+
 func DbGarbageCollect(db *sql.DB, conf *Config) error {
 	if conf == nil {
 		return fmt.Errorf("no config loaded")

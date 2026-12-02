@@ -452,3 +452,42 @@ func UpdateConfigServiceActive(conf *Config, service Service) (*Config, error) {
 
 	return conf, nil
 }
+
+type ServiceDiff struct {
+	Added   []string
+	Removed []Service         // old Service values, ready for DbServiceDelete
+	Renamed map[string]string // oldName -> newName
+}
+
+// DiffServices classifies service changes between two configs. A name
+// removed and a name added with the same URL is treated as a rename.
+func DiffServices(old, new *Config) ServiceDiff {
+	d := ServiceDiff{Renamed: map[string]string{}}
+	if old == nil || new == nil {
+		return d
+	}
+	gone := map[string]Service{} // URL -> removed service
+	for name, svc := range old.Services {
+		if _, ok := new.Services[name]; !ok {
+			// map key is the source of truth; Name is yaml:"-" and may be unset
+			svc.Name = name
+			gone[svc.URL] = svc
+		}
+	}
+
+	for name, svc := range new.Services {
+		if _, ok := old.Services[name]; ok {
+			continue
+		}
+		if prev, ok := gone[svc.URL]; ok {
+			d.Renamed[prev.Name] = name
+			delete(gone, svc.URL)
+			continue
+		}
+		d.Added = append(d.Added, name)
+	}
+	for _, svc := range gone {
+		d.Removed = append(d.Removed, svc)
+	}
+	return d
+}
