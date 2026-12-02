@@ -75,7 +75,7 @@ export default function DatabasePanel() {
 
   const handleClearDatabase = async () => {
     try {
-      const res = await fetch("/api/db/clear");
+      const res = await fetch("/api/db/clear", { method: "POST" });
       if (!res.ok) throw new Error(`Server error: ${res.status}`);
       setStatus({ text: "Database cleared.", error: false });
       // Re-fetch database size on clear
