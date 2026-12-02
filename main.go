@@ -27,6 +27,7 @@ func main() {
 	cors := flag.Bool("cors", false, "Allow CORS aside from localhost\nMainly for Swagger API")
 	origin := flag.String("origin", "*", "Sets allowed origin\nDefault is \"*\"")
 	endpoint := flag.String("endpoint", "1.1.1.1:53", "Endpoint used to check hosts outbound network status\nDefault uses Cloudflares public DNS resolver")
+	backup := flag.Bool("backup", false, "Used to create a manual backup of the database")
 	flag.Parse()
 	if *getVersion {
 		log.Print("Build Version: " + utils.Version)
@@ -41,6 +42,12 @@ func main() {
 	if err != nil {
 		log.Print("Error initializing database")
 		panic(err)
+	}
+	if *backup {
+		if _, err := utils.CreateDatabaseBackup(db); err != nil {
+			log.Fatalf("failed to create database backup: %v", err)
+		}
+		return
 	}
 	dis := utils.NewDispatcher(cfgStore)
 	// listening for SIGINT (Ctrl+C) and SIGTERM
