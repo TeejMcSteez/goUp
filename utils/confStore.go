@@ -298,6 +298,7 @@ func (t Trigger) clone() Trigger {
 // Mutating the clone must never be visible through the original.
 func (s *Config) Clone() *Config {
 	n := *s
+	n.Renames = nil // per-change hint; must not carry into the next Update
 	n.Database_Location = clonePtr(s.Database_Location)
 	n.Database_Max_Size = clonePtr(s.Database_Max_Size)
 	n.Persist_db = clonePtr(s.Persist_db)

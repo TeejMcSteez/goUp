@@ -157,6 +157,14 @@ func UpdateConfigService(conf *Config, oldName string, updated Service) (*Config
 	if _, exists := conf.Services[oldName]; !exists {
 		return nil, fmt.Errorf("service %q not found", oldName)
 	}
+	if oldName != updated.Name {
+		// explicit hint for DiffServices so a rename that also changes the
+		// URL still keeps its history
+		if conf.Renames == nil {
+			conf.Renames = map[string]string{}
+		}
+		conf.Renames[oldName] = updated.Name
+	}
 	delete(conf.Services, oldName)
 
 	conf.Services[updated.Name] = updated
@@ -457,24 +465,35 @@ type ServiceDiff struct {
 	Renamed map[string]string // oldName -> newName
 }
 
-// DiffServices classifies service changes between two configs. A name
-// removed and a name added with the same URL is treated as a rename.
+// DiffServices classifies service changes between two configs. Explicit
+// renames recorded in new.Renames (API edits) win; otherwise a name removed
+// and a name added with the same URL is treated as a rename (file edits).
 func DiffServices(old, new *Config) ServiceDiff {
 	d := ServiceDiff{Renamed: map[string]string{}}
 	if old == nil || new == nil {
 		return d
 	}
+	renameTargets := map[string]bool{}
 	gone := map[string]Service{} // URL -> removed service
 	for name, svc := range old.Services {
-		if _, ok := new.Services[name]; !ok {
-			// map key is the source of truth; Name is yaml:"-" and may be unset
-			svc.Name = name
-			gone[svc.URL] = svc
+		if _, ok := new.Services[name]; ok {
+			continue
 		}
+		// only trust the hint if the target actually exists in new
+		if to, ok := new.Renames[name]; ok {
+			if _, exists := new.Services[to]; exists {
+				d.Renamed[name] = to
+				renameTargets[to] = true
+				continue
+			}
+		}
+		// map key is the source of truth; Name is yaml:"-" and may be unset
+		svc.Name = name
+		gone[svc.URL] = svc
 	}
 
 	for name, svc := range new.Services {
-		if _, ok := old.Services[name]; ok {
+		if _, ok := old.Services[name]; ok || renameTargets[name] {
 			continue
 		}
 		if prev, ok := gone[svc.URL]; ok {
