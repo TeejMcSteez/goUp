@@ -3,7 +3,7 @@ module goUp
 go 1.27.3
 
 require (
-	github.com/eclipse/paho.mqtt.golang v1.5.1
+	github.com/eclipse/paho.mqtt.golang v1.5.2
 	github.com/gorilla/websocket v1.5.3
 	github.com/pressly/goose/v3 v3.30.1
 	github.com/swaggo/http-swagger v1.3.4
