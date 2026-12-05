@@ -122,8 +122,15 @@ func (s *Server) GetDbBackup(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	path := tmp.Name()
-	tmp.Close()
-	defer os.Remove(path)
+	if err := tmp.Close(); err != nil {
+		slog.Error("failed to close temp database backup file", "PATH", path, "ERROR", err)
+		return
+	}
+	defer func(path string) {
+		if err := os.Remove(path); err != nil {
+			slog.Error("failed to remove temp file from host", "PATH", path, "ERROR", err)
+		}
+	}(path)
 
 	if err := utils.BackupDatabaseTo(s.db, path); err != nil {
 		slog.Error("failed to create database backup", "ERROR", err)
@@ -137,7 +144,11 @@ func (s *Server) GetDbBackup(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "failed to send database backup", http.StatusInternalServerError)
 		return
 	}
-	defer f.Close()
+	defer func(f *os.File) {
+		if err := f.Close(); err != nil {
+			slog.Error("failed to close temp file", "PATH", f.Name(), "ERROR", err)
+		}
+	}(f)
 
 	now := time.Now()
 	name := fmt.Sprintf("goup-backup-%s.db", now.Format("20060102-150405"))
