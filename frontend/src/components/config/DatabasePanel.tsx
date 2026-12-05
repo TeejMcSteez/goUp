@@ -25,6 +25,7 @@ export default function DatabasePanel() {
   const [size, setSize] = useState<DatabaseSizePayload | null>(null);
   const [dbSize, setDbSize] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
   const siRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -109,6 +110,34 @@ export default function DatabasePanel() {
     }
   };
 
+  const handleBackup = async () => {
+    setBackingUp(true);
+    try {
+      const res = await fetch("/api/db/backup");
+      if (!res.ok) throw new Error(`Server error: ${res.status}`);
+      const disposition = res.headers.get("Content-Disposition") ?? "";
+      const match = /filename="?([^";]+)"?/.exec(disposition);
+      const filename = match?.[1] ?? "goup-backup.db";
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatus({ text: "Backup downloaded.", error: false });
+    } catch (err) {
+      setStatus({
+        text: `Failed to download backup: ${(err as Error).message}`,
+        error: true,
+      });
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
   const handleUpdate = async () => {
     if (siRef.current === null) return;
     const newSize: DatabaseSizePayload = { db_max_size: siRef.current.value };
@@ -151,6 +180,13 @@ export default function DatabasePanel() {
           <p className="text-sm text-muted m-0">
             {dbSize === null ? "Loading…" : `On disk: ${dbSize}`}
           </p>
+          <button
+            className={`${btnPrimary} w-full sm:w-auto`}
+            onClick={() => void handleBackup()}
+            disabled={backingUp}
+          >
+            {backingUp ? "Backing up…" : "Download Backup"}
+          </button>
           <button
             onClick={() => setConfirmClear(true)}
             disabled={dbSize === null}
