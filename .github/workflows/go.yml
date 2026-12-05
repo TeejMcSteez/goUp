@@ -39,7 +39,7 @@ jobs:
           key: ${{ runner.os }}-pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
           restore-keys: ${{ runner.os }}-pnpm-
       - name: Install Node Modules && Build static assets
-        run: cd frontend && pnpm i && pnpm build
+        run: cd frontend && pnpm i --frozen-lockfile && pnpm build
       - name: Run Go tests
         run: go test ./... -short
       - name: Test build
@@ -51,10 +51,15 @@ jobs:
           path: server/static
 
   release:
-    name: Release Build
+    name: Release Build (${{ matrix.goos }}/${{ matrix.goarch }})
     needs: build
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        goos: [linux, windows, darwin]
+        goarch: [amd64, arm64]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -67,38 +72,28 @@ jobs:
         with:
           name: static-assets
           path: server/static
-      - name: Set version
-        run: echo "VERSION=${{ github.ref_name }}" >> $GITHUB_ENV
       - name: Cross-compile and Package
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          VERSION: ${{ github.ref_name }}
         run: |
           mkdir -p dist
-          declare -a TARGETS=("linux/amd64" "linux/arm64" "windows/amd64" "windows/arm64" "darwin/amd64" "darwin/arm64")
+          OUTPUT_NAME="goup-${GOOS}-${GOARCH}"
+          BIN_PATH="dist/$OUTPUT_NAME"
 
-          for TARGET in "${TARGETS[@]}"; do
-            IFS='/' read -r GOOS GOARCH <<< "$TARGET"
-            echo "Building for $GOOS/$GOARCH..."
-
-            OUTPUT_NAME="goup-${GOOS}-${GOARCH}"
-            BIN_DIR="dist"
-            BIN_PATH="$BIN_DIR/$OUTPUT_NAME"
-            ARCHIVE_PATH="$BIN_DIR/$OUTPUT_NAME"
-
-            if [ "$GOOS" = "windows" ]; then
-              BIN_PATH="${BIN_PATH}.exe"
-              ARCHIVE_PATH="${ARCHIVE_PATH}.zip"
-              env GOOS=$GOOS GOARCH=$GOARCH go build -ldflags="-s -w -X goUp/utils.Version=${VERSION}" -o "$BIN_PATH" .
-              zip -j "$ARCHIVE_PATH" "$BIN_PATH"
-            else
-              ARCHIVE_PATH="${ARCHIVE_PATH}.tar.gz"
-              env GOOS=$GOOS GOARCH=$GOARCH go build -ldflags="-s -w -X goUp/utils.Version=${VERSION}" -o "$BIN_PATH" .
-              tar -czvf "$ARCHIVE_PATH" -C "$BIN_DIR" "$(basename "$BIN_PATH")"
-            fi
-            echo "Created $ARCHIVE_PATH"
-          done
-      - name: Upload all release artifacts
+          if [ "$GOOS" = "windows" ]; then
+            BIN_PATH="${BIN_PATH}.exe"
+            go build -ldflags="-s -w -X goUp/utils.Version=${VERSION}" -o "$BIN_PATH" .
+            zip -j "dist/${OUTPUT_NAME}.zip" "$BIN_PATH"
+          else
+            go build -ldflags="-s -w -X goUp/utils.Version=${VERSION}" -o "$BIN_PATH" .
+            tar -czvf "dist/${OUTPUT_NAME}.tar.gz" -C dist "$(basename "$BIN_PATH")"
+          fi
+      - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
-          name: all-release-artifacts
+          name: release-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/*
 
   create-release:
@@ -112,7 +107,8 @@ jobs:
       - name: Download all release artifacts
         uses: actions/download-artifact@v8
         with:
-          name: all-release-artifacts
+          pattern: release-*
+          merge-multiple: true
           path: release-artifacts
       - name: List downloaded files
         run: ls -R release-artifacts
