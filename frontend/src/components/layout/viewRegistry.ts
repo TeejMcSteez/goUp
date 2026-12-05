@@ -31,9 +31,29 @@ export const VIEWS: Record<string, ComponentType> = {
   settings: lazyView(() => import("../views/SettingsView")),
 };
 
-export const KEY_MAP: Record<string, string> = {
-  "1": "overview",
-  "2": "services",
-  "3": "analytics",
-  "4": "settings",
-};
+export interface Tab {
+  id: string;
+  label: string;
+  key: string;
+}
+
+// Ordered tab list — drives the desktop tab bar, mobile prev/next arrows,
+// swipe navigation, and Ctrl/Cmd+number shortcuts.
+export const TABS: Tab[] = [
+  { id: "overview", label: "Overview", key: "1" },
+  { id: "services", label: "Services", key: "2" },
+  { id: "analytics", label: "Analytics", key: "3" },
+  { id: "settings", label: "Settings", key: "4" },
+];
+
+export const KEY_MAP: Record<string, string> = Object.fromEntries(
+  TABS.map((t) => [t.key, t.id]),
+);
+
+export function adjacentTab(current: string, dir: -1 | 1): string {
+  const i = Math.max(
+    0,
+    TABS.findIndex((t) => t.id === current),
+  );
+  return TABS[(i + dir + TABS.length) % TABS.length].id;
+}

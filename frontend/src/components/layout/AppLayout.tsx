@@ -1,12 +1,14 @@
 import { useState, useCallback, Suspense } from "react";
 import Header from "../Header";
 import Navigation from "./Navigation";
+import MobileTabNav from "./MobileTabNav";
 import ChunkErrorBoundary from "./ChunkErrorBoundary";
 import ServerDownBanner from "./ServerDownBanner";
 import WindowScrollButton from "./WindowScrollButton";
-import { VIEWS, KEY_MAP } from "./viewRegistry";
+import { VIEWS, KEY_MAP, adjacentTab } from "./viewRegistry";
 import useLiveUpdates from "../../hooks/useLiveUpdates";
 import { useTabKeyboardNav } from "../../hooks/useTabKeyboardNav";
+import { useSwipeNav } from "../../hooks/useSwipeNav";
 
 const SPINNER = (
   <div className="flex items-center justify-center py-24">
@@ -27,6 +29,10 @@ export default function AppLayout() {
   }, []);
 
   useTabKeyboardNav(activeTab, handleTabChange, KEY_MAP);
+  useSwipeNav(
+    () => handleTabChange(adjacentTab(activeTab, -1)),
+    () => handleTabChange(adjacentTab(activeTab, 1)),
+  );
 
   const ActiveView = VIEWS[activeTab] ?? VIEWS.overview;
 
@@ -35,7 +41,7 @@ export default function AppLayout() {
       <Header />
       <Navigation activeTab={activeTab} onTabChange={handleTabChange} />
       <main
-        className="flex-1 max-w-350 w-full mx-auto p-4 md:p-6 xl:p-8 animate-fade-in"
+        className="flex-1 max-w-350 w-full mx-auto p-4 pb-24 md:p-6 md:pb-24 lg:p-6 xl:p-8 animate-fade-in"
         role="tabpanel"
         id={`${activeTab}-panel`}
         aria-labelledby={`${activeTab}-tab`}
@@ -50,6 +56,7 @@ export default function AppLayout() {
           </Suspense>
         </ChunkErrorBoundary>
       </main>
+      <MobileTabNav activeTab={activeTab} onTabChange={handleTabChange} />
       <WindowScrollButton />
     </div>
   );
