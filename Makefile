@@ -14,7 +14,7 @@ PM := $(shell \
   elif command -v bun  >/dev/null 2>&1; then echo bun;  \
   else echo npm; fi)
 
-.PHONY: all docs build fmt lint test clean prof dev
+.PHONY: all docs build fmt lint test clean prof dev frontend docker
 
 all: docs lint fmt test build
 
@@ -22,6 +22,19 @@ dev:
 	cd frontend && $(PM) run build
 	cd db && sqlc generate
 	go run . $(ARGS)
+
+IMAGE  ?= goup:local
+DOCKER ?= docker
+# Lockfile-strict install per package manager (npm uses `ci`)
+PM_INSTALL := $(if $(filter npm,$(PM)),npm ci,$(PM) install --frozen-lockfile)
+
+# Build static frontend assets into server/static (embedded by Go, copied by Docker)
+frontend:
+	cd frontend && $(PM_INSTALL) && $(PM) run build
+
+# Docker image expects server/static to be prebuilt
+docker: frontend
+	$(DOCKER) build --build-arg VERSION=$(VERSION) -t $(IMAGE) .
 
 docs:
 	$(SWAG) init -g main.go -o docs
