@@ -1,11 +1,14 @@
-package utils
+package store
 
 import (
 	"context"
 	"database/sql"
 	"fmt"
+	"goUp/config"
 	migrations "goUp/db/migrations"
 	database "goUp/internal/db"
+	"goUp/types"
+	"goUp/utils"
 	"log/slog"
 	"maps"
 	"math"
@@ -21,15 +24,15 @@ import (
 
 // Returns a pointer to the db client
 // Db is in WAL mode and the maximum number of open connections are one
-func InitDB(cfg *Config) (*sql.DB, error) {
+func InitDB(cfg *config.Config) (*sql.DB, error) {
 	var conn_string string
 	if cfg == nil {
-		return nil, &NoConfigError{"Configuration", "Not found"}
+		return nil, &config.NoConfigError{Field: "Configuration", Reason: "Not found"}
 	}
 	if cfg.Database_Location != nil {
 		conn_string = *cfg.Database_Location + "?_pragma=journal_mode(WAL)"
 	} else {
-		return nil, &NoConfigError{"db_path", "Not found"}
+		return nil, &config.NoConfigError{Field: "db_path", Reason: "Not found"}
 	}
 	db, err := sql.Open("sqlite", conn_string)
 	if err != nil {
@@ -146,8 +149,8 @@ func formatResponseTime(ns int64) string {
 
 // rowToServiceData converts a sqlc-generated row into the ServiceData shape
 // used throughout the rest of the app.
-func rowToServiceData(d database.ServiceDatum) (ServiceData, error) {
-	s := ServiceData{
+func rowToServiceData(d database.ServiceDatum) (types.ServiceData, error) {
+	s := types.ServiceData{
 		ServiceURL:          d.ServiceUrl.String,
 		ServiceName:         d.ServiceName.String,
 		ServiceDescription:  d.ServiceDescription.String,
@@ -165,7 +168,7 @@ func rowToServiceData(d database.ServiceDatum) (ServiceData, error) {
 	return s, err
 }
 
-func rowToTlsStatus(t database.TlsStatus) TlsStatus {
+func rowToTlsStatus(t database.TlsStatus) types.TlsStatus {
 	firstSeen, err := time.Parse(time.RFC3339Nano, t.FirstSeen)
 	if err != nil {
 		slog.Error("failed to parse row first seen to time", "error", err)
@@ -174,7 +177,7 @@ func rowToTlsStatus(t database.TlsStatus) TlsStatus {
 	if err != nil {
 		slog.Error("failed to parse row last checked to time", "error", err)
 	}
-	return TlsStatus{
+	return types.TlsStatus{
 		ServiceName:  t.ServiceName,
 		Fingerprint:  t.Fingerprint,
 		Not_after:    time.Unix(t.NotAfter, 0),
@@ -187,7 +190,7 @@ func rowToTlsStatus(t database.TlsStatus) TlsStatus {
 	}
 }
 
-func toInsertParams(sd ServiceData) database.InsertDataParams {
+func toInsertParams(sd types.ServiceData) database.InsertDataParams {
 	return database.InsertDataParams{
 		ServiceUrl:          sql.NullString{String: sd.ServiceURL, Valid: true},
 		ServiceName:         sql.NullString{String: sd.ServiceName, Valid: true},
@@ -196,35 +199,35 @@ func toInsertParams(sd ServiceData) database.InsertDataParams {
 		ServiceApiResponse:  sql.NullString{String: sd.ServiceAPIResponse, Valid: true},
 		ServiceResponseTime: sql.NullInt64{Int64: sd.ServiceResponseTime, Valid: true},
 		Timestamp:           sql.NullString{String: sd.Timestamp.Format(time.RFC3339Nano), Valid: true},
-		Error:               boolToInt(sd.Error),
-		Active:              boolToInt(sd.Active),
+		Error:               utils.BoolToInt(sd.Error),
+		Active:              utils.BoolToInt(sd.Active),
 	}
 }
 
-func toTlsparams(t TlsStatus) database.InsertTlsStatusParams {
+func toTlsparams(t types.TlsStatus) database.InsertTlsStatusParams {
 	return database.InsertTlsStatusParams{
 		ServiceName: t.ServiceName,
 		Fingerprint: t.Fingerprint,
 		NotAfter:    t.Not_after.Unix(),
 		Subject:     sql.NullString{String: t.Subject},
 		Issuer:      sql.NullString{String: t.Issuer},
-		IsExpired:   boolToInt(t.Is_expired),
+		IsExpired:   utils.BoolToInt(t.Is_expired),
 		Chain:       sql.NullString{String: t.Chain},
 		FirstSeen:   t.First_seen.Format(time.RFC3339Nano),
 		LastChecked: t.Last_checked.Format(time.RFC3339Nano),
 	}
 }
 
-func InsertData(db *sql.DB, sd ServiceData) error {
+func InsertData(db *sql.DB, sd types.ServiceData) error {
 	q := database.New(db)
 	return q.InsertData(context.Background(), toInsertParams(sd))
 }
 
-func UpsertTls(db *sql.DB, t TlsStatus) error {
+func UpsertTls(db *sql.DB, t types.TlsStatus) error {
 	return database.New(db).InsertTlsStatus(context.Background(), toTlsparams(t))
 }
 
-func PersistCycle(db *sql.DB, all []ServiceData, tls []TlsStatus) error {
+func PersistCycle(db *sql.DB, all []types.ServiceData, tls []types.TlsStatus) error {
 	ctx := context.Background()
 	opts := sql.TxOptions{
 		Isolation: 0,
@@ -250,13 +253,13 @@ func PersistCycle(db *sql.DB, all []ServiceData, tls []TlsStatus) error {
 }
 
 // Gets all service data
-func GetData(db *sql.DB) ([]ServiceData, error) {
+func GetData(db *sql.DB) ([]types.ServiceData, error) {
 	rows, err := database.New(db).GetAllData(context.Background())
 	if err != nil {
 		return nil, err
 	}
 
-	sd := []ServiceData{}
+	sd := []types.ServiceData{}
 	// Behavior change with sqlc refactor
 	// If a timestamp error occurs will return nill and err out without continuing struct creation
 	// Could log the error and continue but still deciding on wanted outcome
@@ -273,7 +276,7 @@ func GetData(db *sql.DB) ([]ServiceData, error) {
 // Gets recent data defined by total number of service endpoints
 // GetRecentData returns the latest row per service. With a non-nil cfg, rows
 // for services no longer in config are dropped; nil cfg returns everything.
-func GetRecentData(db *sql.DB, cfg *Config) ([]ServiceData, error) {
+func GetRecentData(db *sql.DB, cfg *config.Config) ([]types.ServiceData, error) {
 	rows, err := database.New(db).GetRecentData(context.Background())
 	if err != nil {
 		return nil, err
@@ -284,12 +287,12 @@ func GetRecentData(db *sql.DB, cfg *Config) ([]ServiceData, error) {
 	// overlay the current Active state — a row's stored Active value is
 	// only a snapshot from whenever it was last written, which goes stale
 	// the moment a service is toggled and stops being fetched.
-	liveServices := make(map[string]Service)
+	liveServices := make(map[string]config.Service)
 	if cfg != nil {
 		liveServices = cfg.Services
 	}
 
-	sd := []ServiceData{}
+	sd := []types.ServiceData{}
 	for _, r := range rows {
 		s, err := rowToServiceData(r)
 		if err != nil {
@@ -307,30 +310,9 @@ func GetRecentData(db *sql.DB, cfg *Config) ([]ServiceData, error) {
 	return sd, nil
 }
 
-// GetLiveData builds the websocket broadcast from the same reads backing
-// /api, /api/status and /api/tls, so the frontend can write each field
-// straight into its query cache in place of refetching those endpoints.
-func GetLiveData(db *sql.DB, cfg *Config) (*ServiceResponse, error) {
-	services, err := GetRecentData(db, cfg)
-	if err != nil {
-		return nil, err
-	}
-	// Check flags Error on the slice it's given; clone so services keeps
-	// the stored values exactly as /api returns them.
-	down, err := Check(cfg, slices.Clone(services))
-	if err != nil {
-		return nil, err
-	}
-	tls, err := GetExpiredTls(db)
-	if err != nil {
-		return nil, err
-	}
-	return &ServiceResponse{AllServices: services, DownServices: down, TlsData: tls}, nil
-}
-
 // alignRt aligns every service's response times onto one shared, ascending
 // unix-second time axis. Values are microseconds; 0 marks "no sample".
-func alignRt(rts []database.ServiceDatum, typ byte, seq uint32) ResponseTimePayload {
+func alignRt(rts []database.ServiceDatum, typ byte, seq uint32) types.ResponseTimePayload {
 	type sample struct {
 		ts uint32
 		us uint32
@@ -380,7 +362,7 @@ func alignRt(rts []database.ServiceDatum, typ byte, seq uint32) ResponseTimePayl
 		cols[c] = col
 	}
 
-	return ResponseTimePayload{
+	return types.ResponseTimePayload{
 		Typ:     typ,
 		Names:   names,
 		Ts:      ts,
@@ -413,47 +395,47 @@ func filterRtRange(rts []database.ServiceDatum, from time.Time, to time.Time) []
 // BuildRtSnapshot aligns every service's response times onto one shared,
 // ascending unix-second time axis for the binary /api/rt frame.
 // Values are microseconds; 0 marks "no sample" for that service at that time.
-func BuildRtSnapshot(db *sql.DB) (ResponseTimePayload, error) {
+func BuildRtSnapshot(db *sql.DB) (types.ResponseTimePayload, error) {
 	rts, err := GetNanoSecondResponseTimes(db)
 	if err != nil {
 		slog.Error("failed getting all data for response time snapshot", "error", err)
-		return ResponseTimePayload{}, err
+		return types.ResponseTimePayload{}, err
 	}
 
-	return alignRt(rts, FrameSnapshot, 0), nil
+	return alignRt(rts, types.FrameSnapshot, 0), nil
 }
 
 // Builds snapshot for given range allowing filtering from start on the frontend
-func BuildRtSnapshotRange(db *sql.DB, from time.Time, to time.Time) (ResponseTimePayload, error) {
+func BuildRtSnapshotRange(db *sql.DB, from time.Time, to time.Time) (types.ResponseTimePayload, error) {
 	rts, err := GetNanoSecondResponseTimes(db)
 	if err != nil {
 		slog.Error("failed getting all data for response time snapshot range", "error", err)
-		return ResponseTimePayload{}, err
+		return types.ResponseTimePayload{}, err
 	}
 	filtered := filterRtRange(rts, from, to)
-	return alignRt(filtered, FrameSnapshot, 1), nil
+	return alignRt(filtered, types.FrameSnapshot, 1), nil
 }
 
 // Gets response time snapshot within range (inclusive)
 // Filtering happens in Go as SQLite has no inherit way to compare timestamps stored a strings
-func GetRtAppend(db *sql.DB, from time.Time, to time.Time) (ResponseTimePayload, error) {
+func GetRtAppend(db *sql.DB, from time.Time, to time.Time) (types.ResponseTimePayload, error) {
 	rts, err := GetNanoSecondResponseTimes(db)
 	if err != nil {
 		slog.Error("failed getting all data for response time append", "error", err)
-		return ResponseTimePayload{}, err
+		return types.ResponseTimePayload{}, err
 	}
 	filtered := filterRtRange(rts, from, to)
-	return alignRt(filtered, FrameAppend, 1), nil
+	return alignRt(filtered, types.FrameAppend, 1), nil
 }
 
 // Gets data for a specific service
-func GetDataForService(db *sql.DB, name string) ([]ServiceData, error) {
+func GetDataForService(db *sql.DB, name string) ([]types.ServiceData, error) {
 	rows, err := database.New(db).GetDataForService(context.Background(), sql.NullString{String: name, Valid: true})
 	if err != nil {
 		return nil, err
 	}
 
-	sd := []ServiceData{}
+	sd := []types.ServiceData{}
 	for _, r := range rows {
 		s, err := rowToServiceData(r)
 		if err != nil {
@@ -466,7 +448,7 @@ func GetDataForService(db *sql.DB, name string) ([]ServiceData, error) {
 
 // Gets all data from table where errors did occur.
 // sortOrder controls timestamp sort direction: "asc" or "desc" (default).
-func GetErrorData(db *sql.DB, limit int, sortOrder string) ([]ServiceData, error) {
+func GetErrorData(db *sql.DB, limit int, sortOrder string) ([]types.ServiceData, error) {
 	q := database.New(db)
 
 	// SQLite treats a negative LIMIT as "no limit".
@@ -483,10 +465,10 @@ func GetErrorData(db *sql.DB, limit int, sortOrder string) ([]ServiceData, error
 		rows, err = q.GetErrorDataDesc(context.Background(), l)
 	}
 	if err != nil {
-		return []ServiceData{}, err
+		return []types.ServiceData{}, err
 	}
 
-	sd := []ServiceData{}
+	sd := []types.ServiceData{}
 	for _, r := range rows {
 		s, err := rowToServiceData(r)
 		if err != nil {
@@ -499,13 +481,13 @@ func GetErrorData(db *sql.DB, limit int, sortOrder string) ([]ServiceData, error
 
 // Gets response time for each service
 // Returns { service: response_time }
-func GetResponseTimes(db *sql.DB) ([]ServiceResponseTime, error) {
+func GetResponseTimes(db *sql.DB) ([]types.ServiceResponseTime, error) {
 	rows, err := database.New(db).GetAllData(context.Background())
 	if err != nil {
 		return nil, err
 	}
 
-	var svcRespTimes []ServiceResponseTime
+	var svcRespTimes []types.ServiceResponseTime
 	for _, r := range rows {
 		s, err := rowToServiceData(r)
 		if err != nil {
@@ -513,7 +495,7 @@ func GetResponseTimes(db *sql.DB) ([]ServiceResponseTime, error) {
 		}
 		// only format went requesting ServiceResponseTime struct
 		// backend/database logic operates off of nanoseconds
-		svcRespTimes = append(svcRespTimes, ServiceResponseTime{Svc: s, ResponseTime: formatResponseTime(s.ServiceResponseTime)})
+		svcRespTimes = append(svcRespTimes, types.ServiceResponseTime{Svc: s, ResponseTime: formatResponseTime(s.ServiceResponseTime)})
 	}
 	return svcRespTimes, nil
 }
@@ -527,13 +509,13 @@ func GetNanoSecondResponseTimes(db *sql.DB) ([]database.ServiceDatum, error) {
 	return rows, nil
 }
 
-func GetExpiredTls(db *sql.DB) ([]TlsStatus, error) {
+func GetExpiredTls(db *sql.DB) ([]types.TlsStatus, error) {
 	rows, err := database.New(db).GetTlsStatus(context.Background())
 	if err != nil {
 		return nil, err
 	}
 
-	var status []TlsStatus
+	var status []types.TlsStatus
 	for _, r := range rows {
 		status = append(status, rowToTlsStatus(r))
 	}
@@ -579,7 +561,7 @@ func ClearDatabase(db *sql.DB) (retErr error) {
 }
 
 // Cleans up database after exit
-func CleanupDbFiles(cfg *Config) error {
+func CleanupDbFiles(cfg *config.Config) error {
 	slog.Info("Cleaning up database file")
 	if cfg == nil || cfg.Database_Location == nil {
 		return fmt.Errorf("no database location configured, skipping cleanup")
@@ -591,7 +573,7 @@ func CleanupDbFiles(cfg *Config) error {
 	return nil
 }
 
-func DbServiceDelete(db *sql.DB, service Service) error {
+func DbServiceDelete(db *sql.DB, service config.Service) error {
 	if err := database.New(db).DeleteService(context.Background(), sql.NullString{String: service.Name, Valid: true}); err != nil {
 		return err
 	}
@@ -601,7 +583,7 @@ func DbServiceDelete(db *sql.DB, service Service) error {
 	return nil
 }
 
-func DbServiceTlsDelete(db *sql.DB, service Service) error {
+func DbServiceTlsDelete(db *sql.DB, service config.Service) error {
 	if err := database.New(db).DeleteServiceTlsStatus(context.Background(), service.Name); err != nil {
 		return err
 	}
@@ -631,8 +613,8 @@ func DbServiceRename(db *sql.DB, oldName string, newName string) error {
 // keep their history under the new name, removed services lose their rows
 // and TLS status. Register it as a ConfigStore subscriber so handler edits
 // (Update) and file edits (Reload) are handled the same way.
-func DbSyncServices(db *sql.DB, old, new *Config) {
-	d := DiffServices(old, new)
+func DbSyncServices(db *sql.DB, old, new *config.Config) {
+	d := config.DiffServices(old, new)
 	for oldName, newName := range d.Renamed {
 		if err := DbServiceRename(db, oldName, newName); err != nil {
 			slog.Error("rename service rows", "old_name", oldName, "new_name", newName, "ERROR", err)
@@ -651,7 +633,7 @@ func DbSyncServices(db *sql.DB, old, new *Config) {
 	}
 }
 
-func DbGarbageCollect(db *sql.DB, conf *Config) error {
+func DbGarbageCollect(db *sql.DB, conf *config.Config) error {
 	if conf == nil {
 		return fmt.Errorf("no config loaded")
 	}
@@ -659,7 +641,7 @@ func DbGarbageCollect(db *sql.DB, conf *Config) error {
 	q := database.New(db)
 	ctx := context.Background()
 
-	services := ReadConfigServices(conf)
+	services := config.ReadConfigServices(conf)
 
 	if len(services) == 0 {
 		if err := q.ClearServiceData(ctx); err != nil {

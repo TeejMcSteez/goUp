@@ -1,8 +1,8 @@
-package utils_test
+package config_test
 
 import (
 	"fmt"
-	"goUp/utils"
+	"goUp/config"
 	"os"
 	"sync"
 	"testing"
@@ -57,7 +57,7 @@ services:
 	cleanup := createTestYML(ymlContent1, t)
 	defer cleanup()
 
-	newService := utils.Service{Name: "google", URL: "https://google.com/"}
+	newService := config.Service{Name: "google", URL: "https://google.com/"}
 
 	conf, err := loadConfig("./services.yml")
 	if err != nil {
@@ -66,7 +66,7 @@ services:
 
 	crn_len := len(conf.Services)
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.AddConfigService(c, newService) }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.AddConfigService(c, newService) }); err != nil {
 		t.Fatalf("UpdateConfigService failed: %v", err)
 	}
 
@@ -95,14 +95,14 @@ services:
 	broker := "tcp://broker.example.com:1883"
 	username := "mqttuser"
 	key := "mqttpassword"
-	newMQTT := utils.MQTTTrigger{Mqtt_broker: &broker, Mqtt_username: &username, Mqtt_key: &key}
+	newMQTT := config.MQTTTrigger{Mqtt_broker: &broker, Mqtt_username: &username, Mqtt_key: &key}
 
 	conf, err := loadConfig("./services.yml")
 	if err != nil {
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.AddConfigMQTTTrigger(c, newMQTT) }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.AddConfigMQTTTrigger(c, newMQTT) }); err != nil {
 		t.Fatalf("UpdateConfigMQTTTrigger failed: %v", err)
 	}
 
@@ -134,13 +134,13 @@ services:
 	url := "google.com"
 	key := "something"
 	custom_message := "lol"
-	new_webhook := utils.WebhookTrigger{Webhook_url: &url, Webhook_key_string: &key, Custom_message: &custom_message}
+	new_webhook := config.WebhookTrigger{Webhook_url: &url, Webhook_key_string: &key, Custom_message: &custom_message}
 	conf, err := loadConfig("./services.yml")
 	if err != nil {
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.AddConfigWebhookTrigger(c, new_webhook) }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.AddConfigWebhookTrigger(c, new_webhook) }); err != nil {
 		t.Fatalf("UpdateConfigWebhookTrigger failed: %v", err)
 	}
 
@@ -177,7 +177,7 @@ services:
 	current_size := len(conf.Services)
 	serviceToDelete := conf.Services["example"]
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.DeleteConfigService(c, serviceToDelete) }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.DeleteConfigService(c, serviceToDelete) }); err != nil {
 		t.Fatalf("Failed to delete config: %v", err)
 	}
 
@@ -223,7 +223,7 @@ triggers:
 		t.Fatal("Failed to load MQTT config from setup")
 	}
 
-	if err := apply(conf, utils.DeleteConfigMQTT); err != nil {
+	if err := apply(conf, config.DeleteConfigMQTT); err != nil {
 		t.Fatalf("Error occured deleting MQTT: %v", err)
 	}
 
@@ -260,7 +260,7 @@ triggers:
 		t.Fatal("Failed to load Webhook config from setup")
 	}
 
-	if err := apply(conf, utils.DeleteConfigWebhook); err != nil {
+	if err := apply(conf, config.DeleteConfigWebhook); err != nil {
 		t.Fatalf("Error occured deleting Webhook: %v", err)
 	}
 
@@ -293,7 +293,7 @@ triggers:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	services := utils.ReadConfigServices(conf)
+	services := config.ReadConfigServices(conf)
 
 	if _, ok := services["ex1"]; !ok {
 		t.Fatal("Failed to find key")
@@ -328,7 +328,7 @@ triggers:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	if m := utils.ReadConfigMQTT(conf); m.Mqtt_broker == nil || *m.Mqtt_broker != "192.168.1.30:1883" {
+	if m := config.ReadConfigMQTT(conf); m.Mqtt_broker == nil || *m.Mqtt_broker != "192.168.1.30:1883" {
 		t.Fatal("MQTT broker is nil or invalid")
 	}
 }
@@ -356,7 +356,7 @@ triggers:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	if w := utils.ReadConfigWebhook(conf); w.Webhook_url == nil || *w.Webhook_url != "192.168.1.30:1883" {
+	if w := config.ReadConfigWebhook(conf); w.Webhook_url == nil || *w.Webhook_url != "192.168.1.30:1883" {
 		t.Fatal("Webhook is nil or invalid")
 	}
 }
@@ -410,9 +410,9 @@ services:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	updated := utils.Service{Name: "new-name", URL: "https://example.com"}
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigService(c, "old-name", updated)
+	updated := config.Service{Name: "new-name", URL: "https://example.com"}
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) {
+		return config.UpdateConfigService(c, "old-name", updated)
 	}); err != nil {
 		t.Fatalf("UpdateConfigService failed: %v", err)
 	}
@@ -447,9 +447,9 @@ services:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	updated := utils.Service{Name: "my-svc", URL: "https://new.example.com"}
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigService(c, "my-svc", updated)
+	updated := config.Service{Name: "my-svc", URL: "https://new.example.com"}
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) {
+		return config.UpdateConfigService(c, "my-svc", updated)
 	}); err != nil {
 		t.Fatalf("UpdateConfigService failed: %v", err)
 	}
@@ -482,8 +482,8 @@ services:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	err = apply(conf, func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigService(c, "does-not-exist", utils.Service{Name: "x", URL: "https://x.com"})
+	err = apply(conf, func(c *config.Config) (*config.Config, error) {
+		return config.UpdateConfigService(c, "does-not-exist", config.Service{Name: "x", URL: "https://x.com"})
 	})
 	if err == nil {
 		t.Fatal("Expected error for non-existent service, got nil")
@@ -512,7 +512,7 @@ services:
 	cleanup := createTestYML(ymlContent, t)
 	defer cleanup()
 
-	store := utils.NewConfigStore("./services.yml")
+	store := config.NewConfigStore("./services.yml")
 	if err := store.LoadFromFile(); err != nil {
 		t.Fatalf("Failed to load config: %v", err)
 	}
@@ -525,9 +525,9 @@ services:
 		go func(i int) {
 			defer wg.Done()
 			name := fmt.Sprintf("svc-%d", i)
-			updated := utils.Service{Name: name, URL: fmt.Sprintf("https://updated.example.com/%d", i)}
-			errs[i] = store.Update(func(c *utils.Config) error {
-				_, err := utils.UpdateConfigService(c, name, updated)
+			updated := config.Service{Name: name, URL: fmt.Sprintf("https://updated.example.com/%d", i)}
+			errs[i] = store.Update(func(c *config.Config) error {
+				_, err := config.UpdateConfigService(c, name, updated)
 				return err
 			})
 		}(i)
@@ -545,12 +545,12 @@ services:
 	if err != nil {
 		t.Fatalf("Failed to reload config: %v", err)
 	}
-	for _, conf := range []*utils.Config{store.Get(), reloaded} {
+	for _, conf := range []*config.Config{store.Get(), reloaded} {
 		checkBulkUpdated(t, conf, n)
 	}
 }
 
-func checkBulkUpdated(t *testing.T, conf *utils.Config, n int) {
+func checkBulkUpdated(t *testing.T, conf *config.Config, n int) {
 	t.Helper()
 	for i := range n {
 		name := fmt.Sprintf("svc-%d", i)
@@ -580,8 +580,8 @@ services:
 		t.Fatalf("Failed to load config: %v", err)
 	}
 
-	state := utils.ScheduleState{Span: 15, Interval: "minutes"}
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateConfigSchedule(c, state) }); err != nil {
+	state := config.ScheduleState{Span: 15, Interval: "minutes"}
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.UpdateConfigSchedule(c, state) }); err != nil {
 		t.Fatalf("UpdateConfigSchedule failed: %v", err)
 	}
 
@@ -602,14 +602,14 @@ services:
 }
 
 func TestReadConfigDatabasePersistence(t *testing.T) {
-	conf := &utils.Config{}
-	if utils.ReadConfigDatabasePersistence(conf) {
+	conf := &config.Config{}
+	if config.ReadConfigDatabasePersistence(conf) {
 		t.Error("Expected false when Persist_db is nil")
 	}
 
 	b := true
 	conf.Persist_db = &b
-	if !utils.ReadConfigDatabasePersistence(conf) {
+	if !config.ReadConfigDatabasePersistence(conf) {
 		t.Error("Expected true when Persist_db is true")
 	}
 }
@@ -629,7 +629,7 @@ services:
 	}
 
 	// nil → true
-	if err := apply(conf, utils.UpdateConfigDatabasePersistence); err != nil {
+	if err := apply(conf, config.UpdateConfigDatabasePersistence); err != nil {
 		t.Fatalf("First toggle failed: %v", err)
 	}
 	if conf.Persist_db == nil || !*conf.Persist_db {
@@ -637,7 +637,7 @@ services:
 	}
 
 	// true → false
-	if err := apply(conf, utils.UpdateConfigDatabasePersistence); err != nil {
+	if err := apply(conf, config.UpdateConfigDatabasePersistence); err != nil {
 		t.Fatalf("Second toggle failed: %v", err)
 	}
 	if conf.Persist_db == nil || *conf.Persist_db {
@@ -665,13 +665,13 @@ services:
 	server := "smtp.gmail.com:587"
 	email := "you@gmail.com"
 	password := "secret"
-	newSMTP := utils.SMTPTrigger{SMTPServer: &server, Email: &email, App_Password: &password}
+	newSMTP := config.SMTPTrigger{SMTPServer: &server, Email: &email, App_Password: &password}
 
 	conf, err := loadConfig("./services.yml")
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.AddConfigSMTPTrigger(c, newSMTP) }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.AddConfigSMTPTrigger(c, newSMTP) }); err != nil {
 		t.Fatalf("AddConfigSMTPTrigger: %v", err)
 	}
 
@@ -707,7 +707,7 @@ triggers:
 	if conf.Triggers.SMTP.SMTPServer == nil {
 		t.Fatal("SMTP not loaded from YAML")
 	}
-	if err := apply(conf, utils.DeleteConfigSMTPTrigger); err != nil {
+	if err := apply(conf, config.DeleteConfigSMTPTrigger); err != nil {
 		t.Fatalf("DeleteConfigSMTPTrigger: %v", err)
 	}
 	if conf.Triggers.SMTP.SMTPServer != nil || conf.Triggers.SMTP.Email != nil {
@@ -733,7 +733,7 @@ triggers:
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	s := utils.ReadConfigSMTP(conf)
+	s := config.ReadConfigSMTP(conf)
 	if s.SMTPServer == nil || *s.SMTPServer != server {
 		t.Errorf("Expected SMTP server %q, got %v", server, s.SMTPServer)
 	}
@@ -749,13 +749,13 @@ services:
 
 	gotifyServer := "https://gotify.example.com"
 	token := "mytoken"
-	newGotify := utils.GotifyTrigger{Gotify_Server: &gotifyServer, Gotify_Token: &token}
+	newGotify := config.GotifyTrigger{Gotify_Server: &gotifyServer, Gotify_Token: &token}
 
 	conf, err := loadConfig("./services.yml")
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.AddConfigGotifyTrigger(c, newGotify) }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.AddConfigGotifyTrigger(c, newGotify) }); err != nil {
 		t.Fatalf("AddConfigGotifyTrigger: %v", err)
 	}
 
@@ -787,7 +787,7 @@ triggers:
 	if conf.Triggers.Gotify.Gotify_Server == nil {
 		t.Fatal("Gotify not loaded from YAML")
 	}
-	if err := apply(conf, utils.DeleteConfigGotifyTrigger); err != nil {
+	if err := apply(conf, config.DeleteConfigGotifyTrigger); err != nil {
 		t.Fatalf("DeleteConfigGotifyTrigger: %v", err)
 	}
 	if conf.Triggers.Gotify.Gotify_Server != nil {
@@ -812,7 +812,7 @@ triggers:
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	g := utils.ReadConfigGotify(conf)
+	g := config.ReadConfigGotify(conf)
 	if g.Gotify_Server == nil || *g.Gotify_Server != srv {
 		t.Errorf("Expected Gotify server %q, got %v", srv, g.Gotify_Server)
 	}
@@ -828,13 +828,13 @@ services:
 
 	token := "xoxb-test"
 	channel := "C1234567890"
-	newSlack := utils.SlackTrigger{Slack_Token: &token, Slack_Channel: &channel}
+	newSlack := config.SlackTrigger{Slack_Token: &token, Slack_Channel: &channel}
 
 	conf, err := loadConfig("./services.yml")
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.AddConfigSlackTrigger(c, newSlack) }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.AddConfigSlackTrigger(c, newSlack) }); err != nil {
 		t.Fatalf("AddConfigSlackTrigger: %v", err)
 	}
 
@@ -869,7 +869,7 @@ triggers:
 	if conf.Triggers.Slack.Slack_Token == nil {
 		t.Fatal("Slack not loaded from YAML")
 	}
-	if err := apply(conf, utils.DeleteConfigSlackTrigger); err != nil {
+	if err := apply(conf, config.DeleteConfigSlackTrigger); err != nil {
 		t.Fatalf("DeleteConfigSlackTrigger: %v", err)
 	}
 	if conf.Triggers.Slack.Slack_Token != nil || conf.Triggers.Slack.Slack_Channel != nil {
@@ -894,7 +894,7 @@ triggers:
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	s := utils.ReadConfigSlack(conf)
+	s := config.ReadConfigSlack(conf)
 	if s.Slack_Channel == nil || *s.Slack_Channel != channel {
 		t.Errorf("Expected Slack channel %q, got %v", channel, s.Slack_Channel)
 	}
@@ -910,13 +910,13 @@ services:
 
 	token := "123456:ABC-DEF"
 	channelID := "@mychannel"
-	newTelegram := utils.TelegramTrigger{Telegram_Token: &token, Telegram_Channel_Id: &channelID}
+	newTelegram := config.TelegramTrigger{Telegram_Token: &token, Telegram_Channel_Id: &channelID}
 
 	conf, err := loadConfig("./services.yml")
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.AddConfigTelegramTrigger(c, newTelegram) }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.AddConfigTelegramTrigger(c, newTelegram) }); err != nil {
 		t.Fatalf("AddConfigTelegramTrigger: %v", err)
 	}
 
@@ -951,7 +951,7 @@ triggers:
 	if conf.Triggers.Telegram.Telegram_Token == nil {
 		t.Fatal("Telegram not loaded from YAML")
 	}
-	if err := apply(conf, utils.DeleteConfigTelegramTrigger); err != nil {
+	if err := apply(conf, config.DeleteConfigTelegramTrigger); err != nil {
 		t.Fatalf("DeleteConfigTelegramTrigger: %v", err)
 	}
 	if conf.Triggers.Telegram.Telegram_Token != nil || conf.Triggers.Telegram.Telegram_Channel_Id != nil {
@@ -976,7 +976,7 @@ triggers:
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	tg := utils.ReadConfigTelegram(conf)
+	tg := config.ReadConfigTelegram(conf)
 	if tg.Telegram_Channel_Id == nil || *tg.Telegram_Channel_Id != channelID {
 		t.Errorf("Expected Telegram channel ID %q, got %v", channelID, tg.Telegram_Channel_Id)
 	}
@@ -992,13 +992,13 @@ services:
 
 	haURL := "https://ha.example.com"
 	haToken := "ha-token"
-	newHA := utils.HATrigger{HA_URL: &haURL, HA_Token: &haToken}
+	newHA := config.HATrigger{HA_URL: &haURL, HA_Token: &haToken}
 
 	conf, err := loadConfig("./services.yml")
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.AddConfigHATrigger(c, newHA) }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.AddConfigHATrigger(c, newHA) }); err != nil {
 		t.Fatalf("AddConfigHATrigger: %v", err)
 	}
 
@@ -1032,7 +1032,7 @@ triggers:
 	if conf.Triggers.HA.HA_URL == nil {
 		t.Fatal("HA not loaded from YAML")
 	}
-	if err := apply(conf, utils.DeleteConfigHATrigger); err != nil {
+	if err := apply(conf, config.DeleteConfigHATrigger); err != nil {
 		t.Fatalf("DeleteConfigHATrigger: %v", err)
 	}
 	if conf.Triggers.HA.HA_URL != nil || conf.Triggers.HA.HA_Token != nil {
@@ -1057,7 +1057,7 @@ triggers:
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	ha := utils.ReadConfigHA(conf)
+	ha := config.ReadConfigHA(conf)
 	if ha.HA_URL == nil || *ha.HA_URL != haURL {
 		t.Errorf("Expected HA URL %q, got %v", haURL, ha.HA_URL)
 	}
@@ -1073,13 +1073,13 @@ services:
 
 	auth := "Bot mytoken"
 	channel := "123456789012345678"
-	newDiscord := utils.DiscordTrigger{Discord_Auth: &auth, Discord_Channel: &channel}
+	newDiscord := config.DiscordTrigger{Discord_Auth: &auth, Discord_Channel: &channel}
 
 	conf, err := loadConfig("./services.yml")
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.AddConfigDiscordTrigger(c, newDiscord) }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.AddConfigDiscordTrigger(c, newDiscord) }); err != nil {
 		t.Fatalf("AddConfigDiscordTrigger: %v", err)
 	}
 
@@ -1114,7 +1114,7 @@ triggers:
 	if conf.Triggers.Discord.Discord_Auth == nil {
 		t.Fatal("Discord not loaded from YAML")
 	}
-	if err := apply(conf, utils.DeleteConfigDiscordTrigger); err != nil {
+	if err := apply(conf, config.DeleteConfigDiscordTrigger); err != nil {
 		t.Fatalf("DeleteConfigDiscordTrigger: %v", err)
 	}
 	if conf.Triggers.Discord.Discord_Auth != nil || conf.Triggers.Discord.Discord_Channel != nil {
@@ -1139,7 +1139,7 @@ triggers:
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	d := utils.ReadConfigDiscord(conf)
+	d := config.ReadConfigDiscord(conf)
 	if d.Discord_Channel == nil || *d.Discord_Channel != channel {
 		t.Errorf("Expected Discord channel %q, got %v", channel, d.Discord_Channel)
 	}
@@ -1158,7 +1158,7 @@ services:
 		t.Fatalf("LoadConfig: %v", err)
 	}
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateDatabaseSize(c, "500mb") }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.UpdateDatabaseSize(c, "500mb") }); err != nil {
 		t.Fatalf("UpdateDatabaseSize: %v", err)
 	}
 	if conf.Database_Max_Size == nil || *conf.Database_Max_Size != "500mb" {
@@ -1166,12 +1166,12 @@ services:
 	}
 
 	// Same value should return an error.
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateDatabaseSize(c, "500mb") }); err == nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.UpdateDatabaseSize(c, "500mb") }); err == nil {
 		t.Error("Expected error when setting same size, got nil")
 	}
 
 	// Invalid format should return an error without changing the value.
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateDatabaseSize(c, "notasize") }); err == nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.UpdateDatabaseSize(c, "notasize") }); err == nil {
 		t.Error("Expected error for invalid size format, got nil")
 	}
 
@@ -1197,7 +1197,7 @@ services:
 		t.Fatalf("LoadConfig: %v", err)
 	}
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateBackoff(c, "45s", "") }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.UpdateBackoff(c, "45s", "") }); err != nil {
 		t.Fatalf("UpdateBackoff: %v", err)
 	}
 
@@ -1205,23 +1205,23 @@ services:
 	if err != nil {
 		t.Fatalf("Reload: %v", err)
 	}
-	if got := utils.ReadConfigBackoff(conf); got != "45s" {
+	if got := config.ReadConfigBackoff(conf); got != "45s" {
 		t.Errorf("Expected global backoff '45s', got %q", got)
 	}
 
 	// "global" trigger name is equivalent to "".
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateBackoff(c, "1m", "global") }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.UpdateBackoff(c, "1m", "global") }); err != nil {
 		t.Fatalf("UpdateBackoff global: %v", err)
 	}
-	if got := utils.ReadConfigBackoff(conf); got != "1m" {
+	if got := config.ReadConfigBackoff(conf); got != "1m" {
 		t.Errorf("Expected global backoff '1m', got %q", got)
 	}
 
 	// Blank value clears the global backoff.
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateBackoff(c, "", "") }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.UpdateBackoff(c, "", "") }); err != nil {
 		t.Fatalf("UpdateBackoff clear: %v", err)
 	}
-	if got := utils.ReadConfigBackoff(conf); got != "" {
+	if got := config.ReadConfigBackoff(conf); got != "" {
 		t.Errorf("Expected cleared global backoff, got %q", got)
 	}
 }
@@ -1239,7 +1239,7 @@ services:
 		t.Fatalf("LoadConfig: %v", err)
 	}
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateBackoff(c, "2m", "mqtt") }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.UpdateBackoff(c, "2m", "mqtt") }); err != nil {
 		t.Fatalf("UpdateBackoff mqtt: %v", err)
 	}
 	if conf.Triggers.MQTT.Backoff_Period == nil || *conf.Triggers.MQTT.Backoff_Period != "2m" {
@@ -1247,11 +1247,11 @@ services:
 	}
 
 	// Setting a per-trigger backoff must not affect the global backoff.
-	if got := utils.ReadConfigBackoff(conf); got != "" {
+	if got := config.ReadConfigBackoff(conf); got != "" {
 		t.Errorf("Expected global backoff to remain unset, got %q", got)
 	}
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateBackoff(c, "3m", "webhook") }); err != nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.UpdateBackoff(c, "3m", "webhook") }); err != nil {
 		t.Fatalf("UpdateBackoff webhook: %v", err)
 	}
 	if conf.Triggers.Webhook.Backoff_Period == nil || *conf.Triggers.Webhook.Backoff_Period != "3m" {
@@ -1272,7 +1272,9 @@ services:
 		t.Fatalf("LoadConfig: %v", err)
 	}
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateBackoff(c, "not-a-duration", "mqtt") }); err == nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) {
+		return config.UpdateBackoff(c, "not-a-duration", "mqtt")
+	}); err == nil {
 		t.Fatal("Expected error for invalid duration, got nil")
 	}
 	if conf.Triggers.MQTT.Backoff_Period != nil {
@@ -1293,13 +1295,13 @@ services:
 		t.Fatalf("LoadConfig: %v", err)
 	}
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateBackoff(c, "1m", "carrier-pigeon") }); err == nil {
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) { return config.UpdateBackoff(c, "1m", "carrier-pigeon") }); err == nil {
 		t.Fatal("Expected error for unknown trigger, got nil")
 	}
 }
 
 func TestUpdateBackoffNilConfig(t *testing.T) {
-	if err := apply(nil, func(c *utils.Config) (*utils.Config, error) { return utils.UpdateBackoff(c, "1m", "") }); err == nil {
+	if err := apply(nil, func(c *config.Config) (*config.Config, error) { return config.UpdateBackoff(c, "1m", "") }); err == nil {
 		t.Fatal("Expected error for nil config, got nil")
 	}
 }
@@ -1318,12 +1320,12 @@ triggers:
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if got := utils.ReadConfigBackoff(conf); got != "30m" {
+	if got := config.ReadConfigBackoff(conf); got != "30m" {
 		t.Errorf("Expected '30m', got %q", got)
 	}
 
 	conf.Triggers.Backoff_Period = nil
-	if got := utils.ReadConfigBackoff(conf); got != "" {
+	if got := config.ReadConfigBackoff(conf); got != "" {
 		t.Errorf("Expected empty string when Backoff_Period is nil, got %q", got)
 	}
 }
@@ -1341,7 +1343,7 @@ services:
 		t.Fatalf("LoadConfig: %v", err)
 	}
 
-	svc, err := utils.ReadConfigService(conf, utils.Service{Name: "svc1"})
+	svc, err := config.ReadConfigService(conf, config.Service{Name: "svc1"})
 	if err != nil {
 		t.Fatalf("ReadConfigService: %v", err)
 	}
@@ -1349,11 +1351,11 @@ services:
 		t.Errorf("Expected URL 'https://example.com', got %q", svc.URL)
 	}
 
-	if _, err := utils.ReadConfigService(conf, utils.Service{Name: "does-not-exist"}); err == nil {
+	if _, err := config.ReadConfigService(conf, config.Service{Name: "does-not-exist"}); err == nil {
 		t.Fatal("Expected error for unknown service, got nil")
 	}
 
-	if _, err := utils.ReadConfigService(nil, utils.Service{Name: "svc1"}); err == nil {
+	if _, err := config.ReadConfigService(nil, config.Service{Name: "svc1"}); err == nil {
 		t.Fatal("Expected error for nil config, got nil")
 	}
 }
@@ -1372,8 +1374,8 @@ services:
 	}
 
 	// Active starts nil (defaults to true via IsActive) -> first toggle sets it false.
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigServiceActive(c, utils.Service{Name: "svc1"})
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) {
+		return config.UpdateConfigServiceActive(c, config.Service{Name: "svc1"})
 	}); err != nil {
 		t.Fatalf("UpdateConfigServiceActive: %v", err)
 	}
@@ -1383,8 +1385,8 @@ services:
 	}
 
 	// Second toggle flips false -> true.
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigServiceActive(c, utils.Service{Name: "svc1"})
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) {
+		return config.UpdateConfigServiceActive(c, config.Service{Name: "svc1"})
 	}); err != nil {
 		t.Fatalf("UpdateConfigServiceActive: %v", err)
 	}
@@ -1403,14 +1405,14 @@ services:
 		t.Errorf("Expected Active true on disk after reload, got %v", svc.Active)
 	}
 
-	if err := apply(conf, func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigServiceActive(c, utils.Service{Name: "does-not-exist"})
+	if err := apply(conf, func(c *config.Config) (*config.Config, error) {
+		return config.UpdateConfigServiceActive(c, config.Service{Name: "does-not-exist"})
 	}); err == nil {
 		t.Fatal("Expected error for unknown service, got nil")
 	}
 
-	if err := apply(nil, func(c *utils.Config) (*utils.Config, error) {
-		return utils.UpdateConfigServiceActive(c, utils.Service{Name: "svc1"})
+	if err := apply(nil, func(c *config.Config) (*config.Config, error) {
+		return config.UpdateConfigServiceActive(c, config.Service{Name: "svc1"})
 	}); err == nil {
 		t.Fatal("Expected error for nil config, got nil")
 	}
@@ -1430,7 +1432,7 @@ services:
 		t.Fatalf("LoadConfig: %v", err)
 	}
 
-	size, err := utils.ReadDatabaseSize(conf)
+	size, err := config.ReadDatabaseSize(conf)
 	if err != nil {
 		t.Fatalf("ReadDatabaseSize: %v", err)
 	}
@@ -1440,7 +1442,7 @@ services:
 
 	// Nil pointer should return an error.
 	conf.Database_Max_Size = nil
-	if _, err := utils.ReadDatabaseSize(conf); err == nil {
+	if _, err := config.ReadDatabaseSize(conf); err == nil {
 		t.Error("Expected error when Database_Max_Size is nil, got nil")
 	}
 }

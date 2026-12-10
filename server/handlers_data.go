@@ -2,6 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"goUp/monitor"
+	"goUp/store"
+	"goUp/types"
 	"goUp/utils"
 	"log/slog"
 	"net/http"
@@ -12,11 +15,11 @@ import (
 // @Summary Get all recent service data
 // @Tags data
 // @Produce json
-// @Success 200 {array} utils.ServiceData
+// @Success 200 {array} types.ServiceData
 // @Failure 500 {string} string "internal server error"
 // @Router /api [get]
 func (s *Server) Api(w http.ResponseWriter, req *http.Request) {
-	data, err := utils.GetRecentData(s.db, s.store.Get())
+	data, err := store.GetRecentData(s.db, s.cfgStore.Get())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -34,7 +37,7 @@ func (s *Server) Api(w http.ResponseWriter, req *http.Request) {
 // @Description Returns all currently down services.
 // @Tags data
 // @Produce json
-// @Success 200 {object} utils.ServiceResponse
+// @Success 200 {object} types.ServiceResponse
 // @Failure 500 {string} string "internal server error"
 // @Router /api/status [get]
 func (s *Server) StatusApi(w http.ResponseWriter, req *http.Request) {
@@ -44,14 +47,14 @@ func (s *Server) StatusApi(w http.ResponseWriter, req *http.Request) {
 	case "GET":
 		w.Header().Add("Content-Type", "application/json")
 
-		cfg := s.store.Get()
-		recData, err := utils.GetRecentData(s.db, cfg)
+		cfg := s.cfgStore.Get()
+		recData, err := store.GetRecentData(s.db, cfg)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		apiData, err := utils.Check(cfg, recData)
+		apiData, err := monitor.Check(cfg, recData)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
@@ -69,7 +72,7 @@ func (s *Server) StatusApi(w http.ResponseWriter, req *http.Request) {
 // @Summary Get uptime averages for all services
 // @Tags data
 // @Produce json
-// @Success 200 {array} utils.AverageData
+// @Success 200 {array} types.AverageData
 // @Failure 500 {string} string "internal server error"
 // @Router /api/uptime [get]
 func (s *Server) UptimeAPI(w http.ResponseWriter, req *http.Request) {
@@ -80,22 +83,22 @@ func (s *Server) UptimeAPI(w http.ResponseWriter, req *http.Request) {
 		w.Header().Add("Content-Type", "application/json")
 
 		timeRange := req.URL.Query().Get("range")
-		cfg := s.store.Get()
-		endpoints, _ := utils.Endpoints(cfg)
+		cfg := s.cfgStore.Get()
+		endpoints, _ := monitor.Endpoints(cfg)
 
 		switch timeRange {
 		case "":
-			var avgData []utils.AverageData
+			var avgData []types.AverageData
 			for idx := range endpoints {
 				endpointName := endpoints[idx].Name
-				upAvg, err := utils.GetUptimeAverage(s.db, cfg, endpointName)
+				upAvg, err := monitor.GetUptimeAverage(s.db, cfg, endpointName)
 				if err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
 				}
 				// If upAvg is nil an error occured during the uptime calculation, ignore
 				if upAvg != nil {
-					avgData = append(avgData, utils.AverageData{Name: endpointName, Average: *upAvg})
+					avgData = append(avgData, types.AverageData{Name: endpointName, Average: *upAvg})
 				}
 			}
 			if err := json.NewEncoder(w).Encode(avgData); err != nil {
@@ -103,17 +106,17 @@ func (s *Server) UptimeAPI(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 		case "1hr":
-			var avgData []utils.AverageData
+			var avgData []types.AverageData
 			for idx := range endpoints {
 				endpointName := endpoints[idx].Name
-				upAvg, err := utils.GetPastHourUptime(s.db, cfg, endpointName)
+				upAvg, err := monitor.GetPastHourUptime(s.db, cfg, endpointName)
 				if err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
 				}
 				// If upAvg is nil an error occured during the uptime calculation, ignore
 				if upAvg != nil {
-					avgData = append(avgData, utils.AverageData{Name: endpointName, Average: *upAvg})
+					avgData = append(avgData, types.AverageData{Name: endpointName, Average: *upAvg})
 				}
 			}
 			if err := json.NewEncoder(w).Encode(avgData); err != nil {
@@ -121,17 +124,17 @@ func (s *Server) UptimeAPI(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 		case "12hr":
-			var avgData []utils.AverageData
+			var avgData []types.AverageData
 			for idx := range endpoints {
 				endpointName := endpoints[idx].Name
-				upAvg, err := utils.GetPast12HourUptime(s.db, cfg, endpointName)
+				upAvg, err := monitor.GetPast12HourUptime(s.db, cfg, endpointName)
 				if err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
 				}
 				// If upAvg is nil an error occured during the uptime calculation, ignore
 				if upAvg != nil {
-					avgData = append(avgData, utils.AverageData{Name: endpointName, Average: *upAvg})
+					avgData = append(avgData, types.AverageData{Name: endpointName, Average: *upAvg})
 				}
 			}
 			if err := json.NewEncoder(w).Encode(avgData); err != nil {
@@ -139,17 +142,17 @@ func (s *Server) UptimeAPI(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 		case "week":
-			var avgData []utils.AverageData
+			var avgData []types.AverageData
 			for idx := range endpoints {
 				endpointName := endpoints[idx].Name
-				upAvg, err := utils.GetPastWeekUptime(s.db, cfg, endpointName)
+				upAvg, err := monitor.GetPastWeekUptime(s.db, cfg, endpointName)
 				if err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
 				}
 				// If upAvg is nil an error occured during the uptime calculation, ignore
 				if upAvg != nil {
-					avgData = append(avgData, utils.AverageData{Name: endpointName, Average: *upAvg})
+					avgData = append(avgData, types.AverageData{Name: endpointName, Average: *upAvg})
 				}
 			}
 			if err := json.NewEncoder(w).Encode(avgData); err != nil {
@@ -157,17 +160,17 @@ func (s *Server) UptimeAPI(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 		case "day":
-			var avgData []utils.AverageData
+			var avgData []types.AverageData
 			for idx := range endpoints {
 				endpointName := endpoints[idx].Name
-				upAvg, err := utils.GetPastDayUptime(s.db, cfg, endpointName)
+				upAvg, err := monitor.GetPastDayUptime(s.db, cfg, endpointName)
 				if err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
 				}
 				// If upAvg is nil an error occured during the uptime calculation, ignore
 				if upAvg != nil {
-					avgData = append(avgData, utils.AverageData{Name: endpointName, Average: *upAvg})
+					avgData = append(avgData, types.AverageData{Name: endpointName, Average: *upAvg})
 				}
 			}
 			if err := json.NewEncoder(w).Encode(avgData); err != nil {
@@ -175,17 +178,17 @@ func (s *Server) UptimeAPI(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 		case "month":
-			var avgData []utils.AverageData
+			var avgData []types.AverageData
 			for idx := range endpoints {
 				endpointName := endpoints[idx].Name
-				upAvg, err := utils.GetPastMonthUptime(s.db, cfg, endpointName)
+				upAvg, err := monitor.GetPastMonthUptime(s.db, cfg, endpointName)
 				if err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
 				}
 				// If upAvg is nil an error occured during the uptime calculation, ignore
 				if upAvg != nil {
-					avgData = append(avgData, utils.AverageData{Name: endpointName, Average: *upAvg})
+					avgData = append(avgData, types.AverageData{Name: endpointName, Average: *upAvg})
 				}
 			}
 			if err := json.NewEncoder(w).Encode(avgData); err != nil {
@@ -193,17 +196,17 @@ func (s *Server) UptimeAPI(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 		case "year":
-			var avgData []utils.AverageData
+			var avgData []types.AverageData
 			for idx := range endpoints {
 				endpointName := endpoints[idx].Name
-				upAvg, err := utils.GetPastYearUptime(s.db, cfg, endpointName)
+				upAvg, err := monitor.GetPastYearUptime(s.db, cfg, endpointName)
 				if err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
 				}
 				// If upAvg is nil an error occured during the uptime calculation, ignore
 				if upAvg != nil {
-					avgData = append(avgData, utils.AverageData{Name: endpointName, Average: *upAvg})
+					avgData = append(avgData, types.AverageData{Name: endpointName, Average: *upAvg})
 				}
 			}
 			if err := json.NewEncoder(w).Encode(avgData); err != nil {
@@ -225,7 +228,7 @@ func (s *Server) UptimeAPI(w http.ResponseWriter, req *http.Request) {
 // @Produce json
 // @Param limit query int false "Max number of results (0 = all)"
 // @Param sort query string false "Sort order (asc or desc)"
-// @Success 200 {array} utils.ServiceData
+// @Success 200 {array} types.ServiceData
 // @Failure 500 {string} string "internal server error"
 // @Router /api/errors [get]
 func (s *Server) GetErrorData(w http.ResponseWriter, req *http.Request) {
@@ -237,7 +240,7 @@ func (s *Server) GetErrorData(w http.ResponseWriter, req *http.Request) {
 		limit = 0
 	}
 	sortOrder := req.URL.Query().Get("sort")
-	data, err := utils.GetErrorData(s.db, limit, sortOrder)
+	data, err := store.GetErrorData(s.db, limit, sortOrder)
 	if err != nil {
 		slog.Error("Error occured getting error data from database", "error", err)
 		if err := json.NewEncoder(w).Encode([]byte(err.Error())); err != nil {
@@ -270,11 +273,11 @@ func (s *Server) rtSnapshot(w http.ResponseWriter, r *http.Request) {
 	f := r.URL.Query().Get("from")
 	t := r.URL.Query().Get("to")
 
-	var data utils.ResponseTimePayload
+	var data types.ResponseTimePayload
 	var err error
 	if f == "" {
 		// No filter: send all data
-		data, err = utils.BuildRtSnapshot(s.db)
+		data, err = store.BuildRtSnapshot(s.db)
 	} else {
 		fromUnix, perr := utils.StrToInt(f)
 		if perr != nil || fromUnix < 0 {
@@ -297,7 +300,7 @@ func (s *Server) rtSnapshot(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "'from' must be at or before 'to'", http.StatusBadRequest)
 			return
 		}
-		data, err = utils.BuildRtSnapshotRange(s.db, from, to)
+		data, err = store.BuildRtSnapshotRange(s.db, from, to)
 	}
 	if err != nil {
 		slog.Error("Error occured getting response time data from database", "error", err)
@@ -348,7 +351,7 @@ func (s *Server) rtDiff(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "'from' must be a unix timestamp at or before 'to'", http.StatusBadRequest)
 		return
 	}
-	payload, err := utils.GetRtAppend(s.db, from, to)
+	payload, err := store.GetRtAppend(s.db, from, to)
 	if err != nil {
 		slog.Error("failed to get append snapshot", "error", err)
 		http.Error(w, "failed to get payload append data", http.StatusInternalServerError)
@@ -401,7 +404,7 @@ func (s *Server) ManualFire(w http.ResponseWriter, req *http.Request) {
 // @Description Returns all TLS certificates - null if none
 // @Tags data
 // @Produce json
-// @Success 200 {array} utils.TlsStatus
+// @Success 200 {array} types.TlsStatus
 // @Failure 500 {string} string "internal server error"
 // @Router /api/tls [get]
 func (s *Server) GetTls(w http.ResponseWriter, req *http.Request) {
@@ -410,7 +413,7 @@ func (s *Server) GetTls(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "invalid method", http.StatusInternalServerError)
 		return
 	}
-	data, err := utils.GetExpiredTls(s.db)
+	data, err := store.GetExpiredTls(s.db)
 	if err != nil {
 		http.Error(w, "failed to get TLS data", http.StatusInternalServerError)
 		return

@@ -1,9 +1,11 @@
-package utils_test
+package store_test
 
 import (
 	"database/sql"
 	"fmt"
-	"goUp/utils"
+	"goUp/config"
+	"goUp/store"
+	"goUp/types"
 	"os"
 	"strings"
 	"testing"
@@ -12,7 +14,7 @@ import (
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if err := os.Remove("utils.test"); err != nil {
+	if err := os.Remove("store.test"); err != nil {
 		fmt.Printf("Failed to remove test database file: %v", err)
 	}
 	os.Exit(code)
@@ -25,13 +27,13 @@ func setupTestDB(t *testing.T) (*sql.DB, func()) {
 
 // setupTestDBConfig is setupTestDB that also returns the config the DB was
 // opened with, for tests that pass it to config-aware helpers.
-func setupTestDBConfig(t *testing.T) (*sql.DB, *utils.Config, func()) {
+func setupTestDBConfig(t *testing.T) (*sql.DB, *config.Config, func()) {
 	dbPath := "./test_db.db"
-	cfg := &utils.Config{
+	cfg := &config.Config{
 		Database_Location: &dbPath,
 	}
 
-	db, err := utils.InitDB(cfg)
+	db, err := store.InitDB(cfg)
 	if err != nil {
 		t.Fatalf("Failed to initialize test database: %v", err)
 	}
@@ -49,14 +51,14 @@ func setupTestDBConfig(t *testing.T) (*sql.DB, *utils.Config, func()) {
 }
 
 func TestInitDBNoConfig(t *testing.T) {
-	_, err := utils.InitDB(nil)
+	_, err := store.InitDB(nil)
 	if err == nil {
 		t.Error("Expected error when initializing DB with nil config, but got nil")
 	}
 }
 
 func TestInitDBNoDBLocation(t *testing.T) {
-	_, err := utils.InitDB(&utils.Config{})
+	_, err := store.InitDB(&config.Config{})
 	if err == nil {
 		t.Error("Expected error when initializing DB with no db_path in config, but got nil")
 	}
@@ -66,19 +68,19 @@ func TestInsertAndGetData(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	testData := []utils.ServiceData{
+	testData := []types.ServiceData{
 		{ServiceName: "service1", ServiceHTTPResponse: "200", Error: false},
 		{ServiceName: "service2", ServiceHTTPResponse: "500", Error: true},
 	}
 
 	for _, sd := range testData {
-		err := utils.InsertData(db, sd)
+		err := store.InsertData(db, sd)
 		if err != nil {
 			t.Fatalf("Failed to insert data: %v", err)
 		}
 	}
 
-	retrievedData, err := utils.GetData(db)
+	retrievedData, err := store.GetData(db)
 	if err != nil {
 		t.Fatalf("Failed to get data: %v", err)
 	}
@@ -99,20 +101,20 @@ func TestGetDataForService(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	testData := []utils.ServiceData{
+	testData := []types.ServiceData{
 		{ServiceName: "service1", ServiceHTTPResponse: "200", Error: false},
 		{ServiceName: "service2", ServiceHTTPResponse: "500", Error: true},
 		{ServiceName: "service1", ServiceHTTPResponse: "201", Error: false},
 	}
 
 	for _, sd := range testData {
-		err := utils.InsertData(db, sd)
+		err := store.InsertData(db, sd)
 		if err != nil {
 			t.Fatalf("Failed to insert data: %v", err)
 		}
 	}
 
-	retrievedData, err := utils.GetDataForService(db, "service1")
+	retrievedData, err := store.GetDataForService(db, "service1")
 	if err != nil {
 		t.Fatalf("Failed to get data for service: %v", err)
 	}
@@ -132,7 +134,7 @@ func TestGetRecentData(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	allTestData := []utils.ServiceData{
+	allTestData := []types.ServiceData{
 		{ServiceName: "service1", ServiceHTTPResponse: "200"},
 		{ServiceName: "service2", ServiceHTTPResponse: "200"},
 		{ServiceName: "service1", ServiceHTTPResponse: "500"},
@@ -140,13 +142,13 @@ func TestGetRecentData(t *testing.T) {
 	}
 
 	for _, sd := range allTestData {
-		err := utils.InsertData(db, sd)
+		err := store.InsertData(db, sd)
 		if err != nil {
 			t.Fatalf("Failed to insert data: %v", err)
 		}
 	}
 
-	recentData, err := utils.GetRecentData(db, nil)
+	recentData, err := store.GetRecentData(db, nil)
 	if err != nil {
 		t.Fatalf("Failed to get recent data: %v", err)
 	}
@@ -171,19 +173,19 @@ func TestGetResponseTimes(t *testing.T) {
 	defer cleanup()
 
 	testData := []struct {
-		utils.ServiceData
+		types.ServiceData
 		want string
 	}{
-		{utils.ServiceData{ServiceName: "alpha", ServiceURL: "https://alpha.com", ServiceHTTPResponse: "200", ServiceResponseTime: (12 * time.Millisecond).Nanoseconds()}, "12ms"},
-		{utils.ServiceData{ServiceName: "beta", ServiceURL: "https://beta.com", ServiceHTTPResponse: "503", ServiceResponseTime: (340 * time.Millisecond).Nanoseconds()}, "340ms"},
+		{types.ServiceData{ServiceName: "alpha", ServiceURL: "https://alpha.com", ServiceHTTPResponse: "200", ServiceResponseTime: (12 * time.Millisecond).Nanoseconds()}, "12ms"},
+		{types.ServiceData{ServiceName: "beta", ServiceURL: "https://beta.com", ServiceHTTPResponse: "503", ServiceResponseTime: (340 * time.Millisecond).Nanoseconds()}, "340ms"},
 	}
 	for _, sd := range testData {
-		if err := utils.InsertData(db, sd.ServiceData); err != nil {
+		if err := store.InsertData(db, sd.ServiceData); err != nil {
 			t.Fatalf("InsertData failed: %v", err)
 		}
 	}
 
-	results, err := utils.GetResponseTimes(db)
+	results, err := store.GetResponseTimes(db)
 	if err != nil {
 		t.Fatalf("GetResponseTimes failed: %v", err)
 	}
@@ -191,7 +193,7 @@ func TestGetResponseTimes(t *testing.T) {
 		t.Fatalf("Expected %d results, got %d", len(testData), len(results))
 	}
 
-	index := map[string]utils.ServiceResponseTime{}
+	index := map[string]types.ServiceResponseTime{}
 	for _, r := range results {
 		index[r.Svc.ServiceName] = r
 	}
@@ -219,27 +221,27 @@ func TestClearDatabaseVacuums(t *testing.T) {
 	// Insert enough data to grow beyond the initial schema pages
 	payload := strings.Repeat("x", 1000)
 	for i := range 500 {
-		sd := utils.ServiceData{
+		sd := types.ServiceData{
 			ServiceName:         fmt.Sprintf("service%d", i),
 			ServiceHTTPResponse: "500",
 			ServiceAPIResponse:  payload,
 			Error:               true,
 		}
-		if err := utils.InsertData(db, sd); err != nil {
+		if err := store.InsertData(db, sd); err != nil {
 			t.Fatalf("Failed to insert data: %v", err)
 		}
 	}
 
-	sizeBeforeClear, err := utils.GetDatabaseSize(cfg)
+	sizeBeforeClear, err := store.GetDatabaseSize(cfg)
 	if err != nil {
 		t.Fatalf("Failed to get database size: %v", err)
 	}
 
-	if err := utils.ClearDatabase(db); err != nil {
+	if err := store.ClearDatabase(db); err != nil {
 		t.Fatalf("ClearDatabase failed: %v", err)
 	}
 
-	sizeAfterClear, err := utils.GetDatabaseSize(cfg)
+	sizeAfterClear, err := store.GetDatabaseSize(cfg)
 	if err != nil {
 		t.Fatalf("Failed to get database size: %v", err)
 	}

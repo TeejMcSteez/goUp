@@ -6,6 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"goUp/config"
+	"goUp/monitor"
+	"goUp/store"
+	"goUp/triggers"
 	"goUp/utils"
 	"log/slog"
 	"net"
@@ -15,7 +19,7 @@ import (
 )
 
 type GetState struct {
-	res chan utils.ScheduleState
+	res chan config.ScheduleState
 }
 
 // Broadcaster pushes fresh bytes out to connected subscribers (e.g. the
@@ -29,14 +33,14 @@ type Broadcaster interface {
 type Scheduler struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
-	state      chan utils.ScheduleState
+	state      chan config.ScheduleState
 	get        chan GetState
 	stop       chan struct{}
 	fire       chan struct{}
 	pub        Broadcaster
-	store      *utils.ConfigStore
-	scanner    *utils.Scanner
-	dispatcher *utils.Dispatcher
+	cfgStore   *config.ConfigStore
+	scanner    *monitor.Scanner
+	dispatcher *triggers.Dispatcher
 	endpoint   string // used for hostOnline check
 }
 
@@ -55,19 +59,19 @@ func handleSendErr(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, utils.ErrBackoff) {
+	if errors.Is(err, triggers.ErrBackoff) {
 		return false
 	}
-	if errors.Is(err, utils.ErrNoTriggers) {
+	if errors.Is(err, triggers.ErrNoTriggers) {
 		return false
 	}
 	// if is network error or anything else return true
 	return true
 }
 
-func restoredNotice(offlineFor time.Duration) utils.Message {
-	return utils.Message{
-		Kind:  utils.KindInfo,
+func restoredNotice(offlineFor time.Duration) triggers.Message {
+	return triggers.Message{
+		Kind:  triggers.KindInfo,
 		Title: "Host connection restored",
 		Body:  fmt.Sprintf("offline %s; alerts may have been missed", offlineFor.Round(time.Second)),
 	}
@@ -113,11 +117,11 @@ func computeDuration(Span int, Interval string) time.Duration {
 const defaultSpan = 30
 const defaultInterval = "seconds"
 
-func NewScheduler(ctx context.Context, db *sql.DB, dis *utils.Dispatcher, store *utils.ConfigStore, pub Broadcaster, scanner *utils.Scanner, endpoint string) *Scheduler {
+func NewScheduler(ctx context.Context, db *sql.DB, dis *triggers.Dispatcher, cfgStore *config.ConfigStore, pub Broadcaster, scanner *monitor.Scanner, endpoint string) *Scheduler {
 	ctx, cancel := context.WithCancel(ctx)
 	span := defaultSpan
 	interval := defaultInterval
-	curr := store.Get()
+	curr := cfgStore.Get()
 	if curr != nil && curr.Schedule != nil {
 		span = curr.Schedule.Span
 		interval = curr.Schedule.Interval
@@ -126,19 +130,19 @@ func NewScheduler(ctx context.Context, db *sql.DB, dis *utils.Dispatcher, store 
 	s := &Scheduler{
 		ctx:        ctx,
 		cancel:     cancel,
-		state:      make(chan utils.ScheduleState),
+		state:      make(chan config.ScheduleState),
 		get:        make(chan GetState),
 		stop:       make(chan struct{}),
 		fire:       make(chan struct{}),
 		pub:        pub,
-		store:      store,
+		cfgStore:   cfgStore,
 		scanner:    scanner,
 		dispatcher: dis,
 	}
 
 	// Any schedule change published to the store (API or hot reload) is
 	// applied to the running loop. Scheduler.Update relies on this too.
-	store.Subscribe(func(old, new *utils.Config) {
+	cfgStore.Subscribe(func(old, new *config.Config) {
 		if new.Schedule != nil && !reflect.DeepEqual(old.Schedule, new.Schedule) {
 			s.Reschedule(*new.Schedule)
 		}
@@ -149,7 +153,7 @@ func NewScheduler(ctx context.Context, db *sql.DB, dis *utils.Dispatcher, store 
 	return s
 }
 
-func (s *Scheduler) Reschedule(st utils.ScheduleState) {
+func (s *Scheduler) Reschedule(st config.ScheduleState) {
 	select {
 	case s.state <- st:
 	case <-s.ctx.Done():
@@ -174,7 +178,7 @@ func hostOnline(ctx context.Context, endpoint string) bool {
 // (slow endpoints, retries), and the select loop must stay free to service
 // s.get/s.state/s.stop the whole time, or callers like GET/POST /api/schedule
 // would hang until the fetch finishes.
-func (s *Scheduler) runFetchCycle(ctx context.Context, db *sql.DB, store *utils.ConfigStore, wasFailed bool, offlineSince time.Time, owedOffline time.Duration, pub Broadcaster) fetchResult {
+func (s *Scheduler) runFetchCycle(ctx context.Context, db *sql.DB, cfgStore *config.ConfigStore, wasFailed bool, offlineSince time.Time, owedOffline time.Duration, pub Broadcaster) fetchResult {
 	// owedOffline > 0 means a restored notice failed to send last cycle;
 	// retry it before anything else. On failure keep it owed and carry on
 	// with the fetch rather than returning, so a broken trigger can't halt
@@ -182,7 +186,7 @@ func (s *Scheduler) runFetchCycle(ctx context.Context, db *sql.DB, store *utils.
 	// before the notice went out, so the owed time rolls into the next
 	// restored notice below instead.
 	// one snapshot for the whole cycle so endpoints, Check and triggers agree
-	cfg := store.Get()
+	cfg := cfgStore.Get()
 	if owedOffline > 0 && offlineSince.IsZero() {
 		if err := s.dispatcher.Send(ctx, restoredNotice(owedOffline)); handleSendErr(err) {
 			slog.Error("failed to send restored notice", "ERROR", err)
@@ -229,7 +233,7 @@ func (s *Scheduler) runFetchCycle(ctx context.Context, db *sql.DB, store *utils.
 		}
 	}
 
-	if err := utils.PersistCycle(db, data.AllServices, data.TlsData); err != nil {
+	if err := store.PersistCycle(db, data.AllServices, data.TlsData); err != nil {
 		slog.Error("failed to persist fetch cycle in database", "error", err)
 	}
 
@@ -238,8 +242,8 @@ func (s *Scheduler) runFetchCycle(ctx context.Context, db *sql.DB, store *utils.
 	}
 	// Fire when services are down
 	if len(data.DownServices) > 0 {
-		if err := s.dispatcher.Send(ctx, utils.Message{
-			Kind:     utils.KindAlert,
+		if err := s.dispatcher.Send(ctx, triggers.Message{
+			Kind:     triggers.KindAlert,
 			Title:    "Services are down",
 			Body:     "",
 			Services: data.DownServices,
@@ -251,8 +255,8 @@ func (s *Scheduler) runFetchCycle(ctx context.Context, db *sql.DB, store *utils.
 	}
 	// Only fires on past errors with no new failures
 	if wasFailed {
-		if err := s.dispatcher.Send(ctx, utils.Message{
-			Kind:     utils.KindClear,
+		if err := s.dispatcher.Send(ctx, triggers.Message{
+			Kind:     triggers.KindClear,
 			Title:    "Services have recovered",
 			Body:     "All services are back online",
 			Services: data.AllServices,
@@ -269,8 +273,8 @@ func (s *Scheduler) runFetchCycle(ctx context.Context, db *sql.DB, store *utils.
 // broadcastLiveData pushes the freshly persisted state read back from the DB
 // rather than the raw fetch result, so the payload matches what the REST
 // endpoints return (formatted response times, inactive services, stored TLS).
-func broadcastLiveData(db *sql.DB, cfg *utils.Config, pub Broadcaster) {
-	live, err := utils.GetLiveData(db, cfg)
+func broadcastLiveData(db *sql.DB, cfg *config.Config, pub Broadcaster) {
+	live, err := monitor.GetLiveData(db, cfg)
 	if err != nil {
 		slog.Error("failed to read live data for broadcast", "error", err)
 		return
@@ -301,7 +305,7 @@ func (s *Scheduler) StartScheduler(db *sql.DB, Span int, Interval string) {
 		}
 		fetching = true
 		go func(wasFailed bool, offlineSince time.Time, owedOffline time.Duration) {
-			fetchDone <- s.runFetchCycle(s.ctx, db, s.store, wasFailed, offlineSince, owedOffline, s.pub)
+			fetchDone <- s.runFetchCycle(s.ctx, db, s.cfgStore, wasFailed, offlineSince, owedOffline, s.pub)
 		}(hasFailed, offlineSince, owedOffline) // snapshot loop-owned state
 	}
 
@@ -322,7 +326,7 @@ func (s *Scheduler) StartScheduler(db *sql.DB, Span int, Interval string) {
 			timer.Reset(dur)
 			slog.Info("Schedule updated", "span", Span, "interval", Interval)
 		case req := <-s.get:
-			req.res <- utils.ScheduleState{Span: Span, Interval: Interval}
+			req.res <- config.ScheduleState{Span: Span, Interval: Interval}
 		case res := <-fetchDone:
 			fetching = false
 			hasFailed = res.hasFailed
@@ -351,7 +355,7 @@ func (s *Scheduler) StartScheduler(db *sql.DB, Span int, Interval string) {
 	}
 }
 
-func (s *Scheduler) Update(state utils.ScheduleState) bool {
+func (s *Scheduler) Update(state config.ScheduleState) bool {
 	if state.Span < 1 || state.Span > 60 {
 		return false
 	}
@@ -366,11 +370,11 @@ func (s *Scheduler) Update(state utils.ScheduleState) bool {
 		return false
 	}
 
-	st := utils.ScheduleState{Span: state.Span, Interval: state.Interval}
+	st := config.ScheduleState{Span: state.Span, Interval: state.Interval}
 	// On success the store subscriber registered in NewScheduler delivers
 	// the change to the loop; only push directly if persisting failed.
-	if err := s.store.Update(func(c *utils.Config) error {
-		_, err := utils.UpdateConfigSchedule(c, st)
+	if err := s.cfgStore.Update(func(c *config.Config) error {
+		_, err := config.UpdateConfigSchedule(c, st)
 		return err
 	}); err != nil {
 		slog.Error("Failed to persist schedule to config", "error", err)
@@ -384,8 +388,8 @@ func (s *Scheduler) Fire() {
 	s.fire <- struct{}{}
 }
 
-func (s *Scheduler) Get() utils.ScheduleState {
-	res := make(chan utils.ScheduleState)
+func (s *Scheduler) Get() config.ScheduleState {
+	res := make(chan config.ScheduleState)
 	s.get <- GetState{res: res}
 	return <-res
 }

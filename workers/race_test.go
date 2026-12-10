@@ -24,13 +24,12 @@ package workers_test
 import (
 	"context"
 	"fmt"
+	"goUp/config"
+	"goUp/workers"
 	"os"
 	"sync"
 	"testing"
 	"time"
-
-	"goUp/utils"
-	"goUp/workers"
 )
 
 func TestConcurrentProgrammaticAndExternalConfigWrites(t *testing.T) {
@@ -51,7 +50,7 @@ services:
 		t.Fatalf("write initial config: %v", err)
 	}
 
-	store := utils.NewConfigStore(path)
+	store := config.NewConfigStore(path)
 	if err := store.LoadFromFile(); err != nil {
 		t.Fatalf("load initial config: %v", err)
 	}
@@ -80,12 +79,12 @@ services:
 			wg.Add(1)
 			go func(round, id int) {
 				defer wg.Done()
-				svc := utils.Service{
+				svc := config.Service{
 					Name: fmt.Sprintf("prog-r%d-g%d", round, id),
 					URL:  fmt.Sprintf("https://prog-r%d-g%d.example.com", round, id),
 				}
-				if err := store.Update(func(c *utils.Config) error {
-					_, err := utils.AddConfigService(c, svc)
+				if err := store.Update(func(c *config.Config) error {
+					_, err := config.AddConfigService(c, svc)
 					return err
 				}); err != nil {
 					t.Logf("round %d prog %d: AddConfigService: %v", round, id, err)
@@ -125,7 +124,7 @@ services:
 	}
 
 	// Final sanity check: whatever is on disk must be valid parseable YAML.
-	final := utils.NewConfigStore(path)
+	final := config.NewConfigStore(path)
 	if err := final.LoadFromFile(); err != nil {
 		t.Fatalf("config file corrupted after concurrent writes: %v", err)
 	}

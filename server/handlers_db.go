@@ -3,7 +3,9 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"goUp/utils"
+	"goUp/config"
+	"goUp/store"
+	"goUp/types"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,7 +16,7 @@ import (
 // @Description Returns the database file size in bytes for regular files; system-dependent for others (see https://pkg.go.dev/io/fs#FileInfo.Size).
 // @Tags database
 // @Produce json
-// @Success 200 {object} utils.DatabaseSizePayload
+// @Success 200 {object} types.DatabaseSizePayload
 // @Failure 405 {string} string "method not allowed"
 // @Failure 500 {string} string "internal server error"
 // @Router /api/db/size [get]
@@ -23,13 +25,13 @@ func (s *Server) GetDatabaseSize(w http.ResponseWriter, req *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	size, err := utils.GetDatabaseSize(s.store.Get())
+	size, err := store.GetDatabaseSize(s.cfgStore.Get())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	if err = json.NewEncoder(w).Encode(&utils.DatabaseSizePayload{Size: size}); err != nil {
+	if err = json.NewEncoder(w).Encode(&types.DatabaseSizePayload{Size: size}); err != nil {
 		slog.Error("failed to encode database size", "ERROR", err)
 	}
 }
@@ -42,7 +44,7 @@ func (s *Server) GetDatabaseSize(w http.ResponseWriter, req *http.Request) {
 // @Failure 405 {string} string "method not allowed"
 // @Router /api/db/persist [get]
 func (s *Server) getDatabasePersistenceGet(w http.ResponseWriter, _ *http.Request) {
-	persists := utils.ReadConfigDatabasePersistence(s.store.Get())
+	persists := config.ReadConfigDatabasePersistence(s.cfgStore.Get())
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(persists); err != nil {
 		slog.Error("failed to encode database persistence", "ERROR", err)
@@ -57,7 +59,7 @@ func (s *Server) getDatabasePersistenceGet(w http.ResponseWriter, _ *http.Reques
 // @Failure 500 {string} string "internal server error"
 // @Router /api/db/persist [post]
 func (s *Server) getDatabasePersistencePost(w http.ResponseWriter, _ *http.Request) {
-	if err := s.edit(utils.UpdateConfigDatabasePersistence); err != nil {
+	if err := s.edit(config.UpdateConfigDatabasePersistence); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -88,7 +90,7 @@ func (s *Server) ClearDatabase(w http.ResponseWriter, req *http.Request) {
 		methodNotAllowed(w, http.MethodPost)
 		return
 	}
-	if err := utils.ClearDatabase(s.db); err != nil {
+	if err := store.ClearDatabase(s.db); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -132,7 +134,7 @@ func (s *Server) GetDbBackup(w http.ResponseWriter, req *http.Request) {
 		}
 	}(path)
 
-	if err := utils.BackupDatabaseTo(s.db, path); err != nil {
+	if err := store.BackupDatabaseTo(s.db, path); err != nil {
 		slog.Error("failed to create database backup", "ERROR", err)
 		http.Error(w, "failed to create database backup", http.StatusInternalServerError)
 		return

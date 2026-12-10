@@ -1,4 +1,4 @@
-package utils
+package triggers
 
 import (
 	"context"
@@ -7,12 +7,20 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"goUp/config"
 )
 
 type Dispatcher struct {
-	store     *ConfigStore
+	store     *config.ConfigStore
 	mu        sync.RWMutex
 	lastFired map[string]time.Time
+
+	// notifiers built from snap; rebuilt when the store publishes a new
+	// config (every Update/Reload swaps the pointer).
+	nmu       sync.Mutex
+	snap      *config.Config
+	notifiers []Notifier
 }
 
 // shouldBackoff reports whether a trigger fired within its backoff window.
@@ -30,16 +38,32 @@ func backoffErr(name string, lastFired time.Time, backoffDuration time.Duration)
 	return fmt.Errorf("%s: %w (%s remaining)", name, ErrBackoff, remaining)
 }
 
-func NewDispatcher(store *ConfigStore) *Dispatcher {
+func NewDispatcher(store *config.ConfigStore) *Dispatcher {
 	return &Dispatcher{store: store, lastFired: map[string]time.Time{}}
 }
+
+// current returns the notifiers for the store's current config snapshot.
+func (d *Dispatcher) current() []Notifier {
+	cfg := d.store.Get()
+	d.nmu.Lock()
+	defer d.nmu.Unlock()
+	if cfg != d.snap {
+		d.snap = cfg
+		d.notifiers = nil
+		if cfg != nil {
+			d.notifiers = Notifiers(cfg.Triggers)
+		}
+	}
+	return d.notifiers
+}
+
 func (d *Dispatcher) Send(ctx context.Context, m Message) error {
-	t := &d.store.Get().Triggers // current snapshot, read-only
-	if len(t.notifiers) == 0 {
+	notifiers := d.current()
+	if len(notifiers) == 0 {
 		return ErrNoTriggers
 	}
 	var ers []error
-	for _, n := range t.notifiers {
+	for _, n := range notifiers {
 		name := n.Name()
 		if err := d.check(name, m.Kind, n.BackoffDuration()); err != nil {
 			slog.Info("backoff active, skipping", "notifier", name, "INFO", err)

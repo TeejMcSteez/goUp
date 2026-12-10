@@ -1,13 +1,13 @@
-package utils_test
+package monitor_test
 
 import (
 	"fmt"
+	"goUp/config"
+	"goUp/monitor"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
-
-	"goUp/utils"
 )
 
 // TestStress verifies correctness and exposes concurrency characteristics when
@@ -33,17 +33,17 @@ func TestStress(t *testing.T) {
 	}))
 	defer server.Close()
 
-	cfgServices := make(map[string]utils.Service, numServices)
+	cfgServices := make(map[string]config.Service, numServices)
 	for i := range numServices {
 		name := fmt.Sprintf("stress-service-%03d", i+1)
-		svc := utils.Service{Name: name, URL: server.URL}
+		svc := config.Service{Name: name, URL: server.URL}
 		cfgServices[name] = svc
 	}
 
-	cfg := &utils.Config{Services: cfgServices}
+	cfg := &config.Config{Services: cfgServices}
 
 	start := time.Now()
-	resp, err := utils.NewScanner().GetServiceData(cfg)
+	resp, err := monitor.NewScanner().GetServiceData(cfg)
 	elapsed := time.Since(start)
 
 	if err != nil {

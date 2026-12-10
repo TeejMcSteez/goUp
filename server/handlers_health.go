@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"goUp/utils"
+	"goUp/store"
 	"log/slog"
 	"net/http"
 	"time"
@@ -14,7 +14,7 @@ func (s *Server) Health(w http.ResponseWriter, req *http.Request) {
 	// use timeout for any blocking/race issues not holding up endpoint
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	err := utils.CheckDatabaseHealth(ctx, s.db)
+	err := store.CheckDatabaseHealth(ctx, s.db)
 
 	if err != nil {
 		if err := json.NewEncoder(w).Encode(map[string]any{

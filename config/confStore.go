@@ -1,4 +1,4 @@
-package utils
+package config
 
 import (
 	"crypto/sha256"
@@ -60,7 +60,6 @@ func parseConfig(path string, data []byte) (*Config, error) {
 		svc.Name = key
 		cfg.Services[key] = svc
 	}
-	SetupTrigger(cfg)
 	return cfg, nil
 }
 
@@ -74,7 +73,6 @@ func (s *ConfigStore) LoadFromFile() error {
 	data, err := os.ReadFile(s.path)
 	if os.IsNotExist(err) {
 		cfg := defaultConfig(s.path)
-		SetupTrigger(cfg)
 		if err := s.persist(cfg); err != nil {
 			return fmt.Errorf("error creating default config: %w", err)
 		}
@@ -200,8 +198,8 @@ func cloneSlicePtr[T any](p *[]T) *[]T {
 	return &v
 }
 
-// Value receivers: `s` is already a shallow copy (including unexported
-// fields like backoffDuration), so only pointer fields need replacing.
+// Value receivers: `s` is already a shallow copy, so only pointer fields
+// need replacing.
 
 func (s Service) Clone() Service {
 	s.Description = clonePtr(s.Description)
@@ -277,9 +275,7 @@ func (d DiscordTrigger) clone() DiscordTrigger {
 	return d
 }
 
-// clone deep-copies every sub-trigger. It does NOT bind notifiers: the
-// returned value is copied again on assignment, so &n.MQTT here would point
-// at a temporary. Call bindNotifiers() on the final location instead.
+// clone deep-copies every sub-trigger.
 func (t Trigger) clone() Trigger {
 	t.MQTT = t.MQTT.clone()
 	t.Webhook = t.Webhook.clone()
@@ -290,7 +286,6 @@ func (t Trigger) clone() Trigger {
 	t.HA = t.HA.clone()
 	t.Discord = t.Discord.clone()
 	t.Backoff_Period = clonePtr(t.Backoff_Period)
-	t.notifiers = nil
 	return t
 }
 
@@ -312,7 +307,6 @@ func (s *Config) Clone() *Config {
 	}
 
 	n.Triggers = s.Triggers.clone()
-	n.Triggers.bindNotifiers() // point notifiers at n's fields, not s's
 	return &n
 }
 
@@ -331,10 +325,6 @@ func (s *ConfigStore) Update(fn func(c *Config) error) error {
 	if err := fn(next); err != nil {
 		return err
 	}
-	// re-derive trigger runtime state (backoff durations, notifiers) on the
-	// private clone so every writer gets it, not just HTTP handlers
-	SetupTrigger(next)
-
 	if err := s.persist(next); err != nil {
 		return err
 	}

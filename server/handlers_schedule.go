@@ -2,7 +2,7 @@ package server
 
 import (
 	"encoding/json"
-	"goUp/utils"
+	"goUp/config"
 	"log/slog"
 	"net/http"
 )
@@ -10,7 +10,7 @@ import (
 // @Summary Get the polling schedule
 // @Tags schedule
 // @Produce json
-// @Success 200 {object} utils.ScheduleState
+// @Success 200 {object} config.ScheduleState
 // @Failure 500 {string} string "internal server error"
 // @Router /api/schedule [get]
 func (s *Server) scheduleApiGet(w http.ResponseWriter, _ *http.Request) {
@@ -25,14 +25,14 @@ func (s *Server) scheduleApiGet(w http.ResponseWriter, _ *http.Request) {
 // @Tags schedule
 // @Accept json
 // @Produce json
-// @Param schedule body utils.ScheduleState true "Schedule to set"
+// @Param schedule body config.ScheduleState true "Schedule to set"
 // @Success 200 {object} map[string]bool "{updated:true}"
 // @Failure 400 {string} string "bad request"
 // @Failure 500 {string} string "internal server error"
 // @Router /api/schedule [post]
 func (s *Server) scheduleApiPost(w http.ResponseWriter, req *http.Request) {
 	dec := json.NewDecoder(req.Body)
-	var jsonData utils.ScheduleState
+	var jsonData config.ScheduleState
 
 	if err := dec.Decode(&jsonData); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -66,6 +66,6 @@ func (s *Server) ScheduleApi(w http.ResponseWriter, req *http.Request) {
 }
 
 // Updates schedule parameters from schedule API
-func (s *Server) scheduleUpdater(state utils.ScheduleState) bool {
+func (s *Server) scheduleUpdater(state config.ScheduleState) bool {
 	return s.scd.Update(state)
 }

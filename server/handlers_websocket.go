@@ -6,6 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"goUp/config"
+	"goUp/monitor"
+	"goUp/store"
+	"goUp/types"
 	"goUp/utils"
 	"goUp/workers"
 	"log/slog"
@@ -22,15 +26,15 @@ type outMsg struct {
 }
 
 type wsConn struct {
-	conn  *websocket.Conn
-	send  chan []byte
-	reply chan outMsg
-	done  chan struct{}
-	once  sync.Once
-	hub   *Hub
-	db    *sql.DB
-	store *utils.ConfigStore
-	scd   *workers.Scheduler
+	conn     *websocket.Conn
+	send     chan []byte
+	reply    chan outMsg
+	done     chan struct{}
+	once     sync.Once
+	hub      *Hub
+	db       *sql.DB
+	cfgStore *config.ConfigStore
+	scd      *workers.Scheduler
 }
 
 // Hub owns the set of connected wsConns and is the only goroutine that
@@ -106,12 +110,12 @@ const (
 )
 
 // @Summary Start Websocket connection to receive data on every fetch
-// @Description Upgrades the HTTP connection to a websocket. Not a REST call — no request/response body. Once connected, the server pushes a utils.ServiceResponse JSON message on every scheduler fetch cycle.
+// @Description Upgrades the HTTP connection to a websocket. Not a REST call — no request/response body. Once connected, the server pushes a types.ServiceResponse JSON message on every scheduler fetch cycle.
 // @Description The first message after connecting is the same payload, read from the DB.
 // @Description The client may also send JSON requests `{"id":N,"type":"live"|"errors"|"uptime"|"rt", "errParams"|"uptimeParams"|"rtParams":{...}}`.
 // @Description live/errors/uptime reply with JSON `{"id":N,"type":...,"data":...}` (or `"error"` on failure); rt replies with a binary message: u32 LE id followed by an encodeFrame frame.
 // @Tags websocket
-// @Success 101 {object} utils.ServiceResponse "Switching Protocols; subsequent messages pushed to the client are utils.ServiceResponse JSON"
+// @Success 101 {object} types.ServiceResponse "Switching Protocols; subsequent messages pushed to the client are types.ServiceResponse JSON"
 // @Failure 500 {string} string "internal server error"
 // @Router /ws [get]
 func (s *Server) handleWs(w http.ResponseWriter, req *http.Request) {
@@ -120,12 +124,12 @@ func (s *Server) handleWs(w http.ResponseWriter, req *http.Request) {
 		slog.Error("websocket handler error", "error", err)
 		return
 	}
-	wsConn := &wsConn{db: s.db, store: s.store, conn: conn, done: make(chan struct{}), send: make(chan []byte, 16), reply: make(chan outMsg, 16), hub: s.hub, scd: s.scd}
+	wsConn := &wsConn{db: s.db, cfgStore: s.cfgStore, conn: conn, done: make(chan struct{}), send: make(chan []byte, 16), reply: make(chan outMsg, 16), hub: s.hub, scd: s.scd}
 	// Seed the client with the current services/status/TLS state read
 	// straight from the DB, so it has data before the next fetch cycle
 	// broadcasts. Queued before register so it's always the first message
 	// and any broadcast that follows is at least as new.
-	if b, err := liveSnapshot(s.db, s.store.Get()); err != nil {
+	if b, err := liveSnapshot(s.db, s.cfgStore.Get()); err != nil {
 		slog.Error("failed to build initial live data for websocket client", "error", err)
 	} else {
 		wsConn.send <- b // fresh buffered channel, nothing else writes yet
@@ -167,20 +171,20 @@ type UptimeParams struct {
 }
 
 type UpdateParams struct {
-	Name       string        `json:"name"`       // name of the service to update
-	NewService utils.Service `json:"newService"` // new service object
+	Name       string         `json:"name"`       // name of the service to update
+	NewService config.Service `json:"newService"` // new service object
 }
 
-// uptimeFetchers maps an UptimeParams.Range to the utils helper that
+// uptimeFetchers maps an UptimeParams.Range to the monitor helper that
 // computes a single service's uptime average over that window.
-var uptimeFetchers = map[string]func(*sql.DB, *utils.Config, string) (*float64, error){
-	"":      utils.GetUptimeAverage,
-	"1hr":   utils.GetPastHourUptime,
-	"12hr":  utils.GetPast12HourUptime,
-	"day":   utils.GetPastDayUptime,
-	"week":  utils.GetPastWeekUptime,
-	"month": utils.GetPastMonthUptime,
-	"year":  utils.GetPastYearUptime,
+var uptimeFetchers = map[string]func(*sql.DB, *config.Config, string) (*float64, error){
+	"":      monitor.GetUptimeAverage,
+	"1hr":   monitor.GetPastHourUptime,
+	"12hr":  monitor.GetPast12HourUptime,
+	"day":   monitor.GetPastDayUptime,
+	"week":  monitor.GetPastWeekUptime,
+	"month": monitor.GetPastMonthUptime,
+	"year":  monitor.GetPastYearUptime,
 }
 
 type readMessage struct {
@@ -192,7 +196,7 @@ type readMessage struct {
 	RtParams     ResponseTimeParams `json:"rtParams"`
 	UptimeParams UptimeParams       `json:"uptimeParams"`
 	UpdateParams UpdateParams       `json:"updateParams"`
-	Services     []utils.Service    `json:"services"`
+	Services     []config.Service   `json:"services"`
 }
 
 // replyEnvelope wraps every JSON reply to a client request. Exactly one of
@@ -226,7 +230,7 @@ func (ws *wsConn) replyError(id uint32, typ WsMessageType, err error) {
 
 // replyFrame sends a response time frame as a binary message prefixed with
 // the request id (u32 little-endian), followed by the encodeFrame bytes.
-func (ws *wsConn) replyFrame(id uint32, data utils.ResponseTimePayload) {
+func (ws *wsConn) replyFrame(id uint32, data types.ResponseTimePayload) {
 	frame := encodeFrame(data.Typ, data.Seq, data.Names, data.Ts, data.Cols)
 	b := make([]byte, 4+len(frame))
 	binary.LittleEndian.PutUint32(b, id)
@@ -249,7 +253,7 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 
 	switch msg.Type {
 	case ReadErrors:
-		data, err := utils.GetErrorData(ws.db, msg.ErrParams.Limit, msg.ErrParams.SortOrder)
+		data, err := store.GetErrorData(ws.db, msg.ErrParams.Limit, msg.ErrParams.SortOrder)
 		if err != nil {
 			slog.Error("failed to get error data for websocket client", "ERROR", err)
 			ws.replyError(msg.ID, msg.Type, errors.New("failed to get error data"))
@@ -265,7 +269,7 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 		}
 		ws.replyFrame(msg.ID, data)
 	case ReadLive:
-		data, err := utils.GetLiveData(ws.db, ws.store.Get())
+		data, err := monitor.GetLiveData(ws.db, ws.cfgStore.Get())
 		if err != nil {
 			slog.Error("failed to get live data for websocket client", "ERROR", err)
 			ws.replyError(msg.ID, msg.Type, errors.New("failed to get live data"))
@@ -279,9 +283,9 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 			ws.replyError(msg.ID, msg.Type, fmt.Errorf("invalid uptime range %q", msg.UptimeParams.Range))
 			return
 		}
-		data := []utils.AverageData{}
-		cfg := ws.store.Get()
-		endpoints, _ := utils.Endpoints(cfg)
+		data := []types.AverageData{}
+		cfg := ws.cfgStore.Get()
+		endpoints, _ := monitor.Endpoints(cfg)
 		for _, endpoint := range endpoints {
 			upAvg, err := fetch(ws.db, cfg, endpoint.Name)
 			if err != nil {
@@ -292,7 +296,7 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 			// nil means the uptime calculation had nothing usable, skip it
 			// (same behavior as UptimeAPI)
 			if upAvg != nil {
-				data = append(data, utils.AverageData{Name: endpoint.Name, Average: *upAvg})
+				data = append(data, types.AverageData{Name: endpoint.Name, Average: *upAvg})
 			}
 		}
 		ws.replyJSON(msg.ID, msg.Type, data)
@@ -307,10 +311,10 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 		// The map key is the service's name, so it wins over whatever Name
 		// the client sent inside the service object.
 		params.NewService.Name = params.Name
-		if err := ws.store.Update(func(c *utils.Config) error {
+		if err := ws.cfgStore.Update(func(c *config.Config) error {
 			// nil when the config file has no services section
 			if c.Services == nil {
-				c.Services = make(map[string]utils.Service)
+				c.Services = make(map[string]config.Service)
 			}
 			c.Services[params.Name] = params.NewService
 			return nil
@@ -327,32 +331,32 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 // responseTimes builds the snapshot a "rt" request asks for: type 0 is the
 // full history, type 1 is the [from, to] window (unix seconds, `to`
 // defaults to now). Type 1 serves both windowed views and appends.
-func (ws *wsConn) responseTimes(p ResponseTimeParams) (utils.ResponseTimePayload, error) {
+func (ws *wsConn) responseTimes(p ResponseTimeParams) (types.ResponseTimePayload, error) {
 	switch p.Type {
 	case 0:
-		return utils.BuildRtSnapshot(ws.db)
+		return store.BuildRtSnapshot(ws.db)
 	case 1:
 		fromUnix, err := utils.StrToInt(p.From)
 		if err != nil || fromUnix < 0 {
-			return utils.ResponseTimePayload{}, fmt.Errorf("invalid from %q", p.From)
+			return types.ResponseTimePayload{}, fmt.Errorf("invalid from %q", p.From)
 		}
 		from := time.Unix(fromUnix, 0)
 		to := time.Now()
 		if p.To != "" {
 			toUnix, err := utils.StrToInt(p.To)
 			if err != nil {
-				return utils.ResponseTimePayload{}, fmt.Errorf("invalid to %q", p.To)
+				return types.ResponseTimePayload{}, fmt.Errorf("invalid to %q", p.To)
 			}
 			// Stored timestamps carry sub-second precision, so stretch `to` to the
 			// end of its second; otherwise rows later in that second are dropped.
 			to = time.Unix(toUnix, 0).Add(time.Second - time.Nanosecond)
 		}
 		if from.After(to) {
-			return utils.ResponseTimePayload{}, errors.New("'from' must be at or before 'to'")
+			return types.ResponseTimePayload{}, errors.New("'from' must be at or before 'to'")
 		}
-		return utils.BuildRtSnapshotRange(ws.db, from, to)
+		return store.BuildRtSnapshotRange(ws.db, from, to)
 	default:
-		return utils.ResponseTimePayload{}, fmt.Errorf("invalid response time request type %d", p.Type)
+		return types.ResponseTimePayload{}, fmt.Errorf("invalid response time request type %d", p.Type)
 	}
 }
 
@@ -431,8 +435,8 @@ func (ws *wsConn) stop() {
 
 // liveSnapshot is the hub broadcast payload built on demand, for seeding a
 // newly connected client.
-func liveSnapshot(db *sql.DB, cfg *utils.Config) ([]byte, error) {
-	live, err := utils.GetLiveData(db, cfg)
+func liveSnapshot(db *sql.DB, cfg *config.Config) ([]byte, error) {
+	live, err := monitor.GetLiveData(db, cfg)
 	if err != nil {
 		return nil, err
 	}

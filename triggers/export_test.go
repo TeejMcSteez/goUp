@@ -1,4 +1,4 @@
-package utils
+package triggers
 
 import "net/http"
 

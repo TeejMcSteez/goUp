@@ -21,15 +21,16 @@ func DrainTimer(t *time.Timer) {
 	}
 }
 
-func boolToInt(b bool) int64 {
+// BoolToInt converts b to 1 or 0 for SQLite integer columns.
+func BoolToInt(b bool) int64 {
 	if b {
 		return 1
 	}
 	return 0
 }
 
-// Returns boolean on whether the current time if after the passed time t
-func isExpired(t time.Time) bool {
+// IsExpired reports whether the current time is after t
+func IsExpired(t time.Time) bool {
 	return time.Now().Compare(t) == 1
 }
 
@@ -40,9 +41,9 @@ func StrToInt(s string) (int64, error) {
 	return strconv.ParseInt(s, 10, 64)
 }
 
-// Chunks message with given limit
-// whitespace aware only cutting on the last space before limit
-func chunkMessage(s string, max int) []string {
+// ChunkMessage splits s into chunks of at most max runes,
+// whitespace aware, only cutting on the last space before limit
+func ChunkMessage(s string, max int) []string {
 	var chunks []string
 	// avoid infinite loop
 	if max <= 0 {

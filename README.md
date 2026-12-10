@@ -258,6 +258,10 @@ Schema:
 ## Current Test Coverage
 
 - goUp coverage: 0.0% of statements
-- goUp/server coverage: 40.2% of statements
-- goUp/utils coverage: 68.3% of statements
-- goUp/workers coverage: 66.7% of statements
+- goUp/config coverage: 74.9% of statements
+- goUp/monitor coverage: 80.1% of statements
+- goUp/server coverage: 40.3% of statements
+- goUp/store coverage: 44.4% of statements
+- goUp/triggers coverage: 62.7% of statements
+- goUp/utils coverage: 87.9% of statements
+- goUp/workers coverage: 67.6% of statements

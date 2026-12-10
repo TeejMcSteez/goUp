@@ -1,4 +1,4 @@
-package utils
+package monitor
 
 import (
 	"bytes"
@@ -8,6 +8,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"goUp/config"
+	"goUp/types"
+	"goUp/utils"
 	"io"
 	"log/slog"
 	"net/http"
@@ -62,7 +65,7 @@ func NewScanner() *Scanner {
 // clientFor returns the http.Client appropriate for the endpoint's
 // SkipInsecure setting, so TLS verification can be relaxed per-service
 // without duplicating the fetch/retry logic.
-func (s *Scanner) clientFor(svc Service) *http.Client {
+func (s *Scanner) clientFor(svc config.Service) *http.Client {
 	if svc.SkipInsecure != nil && *svc.SkipInsecure {
 		return s.insecure
 	}
@@ -72,34 +75,34 @@ func (s *Scanner) clientFor(svc Service) *http.Client {
 // Endpoints derives the endpoint list from a config snapshot, with Name
 // filled from the map key and sorted by name so fetch/result order is stable.
 // The returned slice is a fresh copy and safe to keep or modify.
-func Endpoints(cfg *Config) ([]Service, error) {
+func Endpoints(cfg *config.Config) ([]config.Service, error) {
 	if cfg == nil {
-		return nil, &NoConfigError{"configuration", "cannot be nil"}
+		return nil, &config.NoConfigError{Field: "configuration", Reason: "cannot be nil"}
 	}
 	if cfg.Services == nil {
 		return nil, &NoServiceEndpointsError{"No service endpoints found in current configuration!"}
 	}
-	eps := make([]Service, 0, len(cfg.Services))
+	eps := make([]config.Service, 0, len(cfg.Services))
 	for name, svc := range cfg.Services {
 		svc.Name = name
 		eps = append(eps, svc)
 	}
-	slices.SortFunc(eps, func(a, b Service) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(eps, func(a, b config.Service) int { return strings.Compare(a.Name, b.Name) })
 	return eps, nil
 }
 
 // GetServiceData fetches every service in cfg concurrently and returns the
 // results. cfg is the caller's snapshot; it is used for both the endpoint
 // list and Check, so one cycle never mixes two configs.
-func (s *Scanner) GetServiceData(cfg *Config) (*ServiceResponse, error) {
+func (s *Scanner) GetServiceData(cfg *config.Config) (*types.ServiceResponse, error) {
 	endpoints, err := Endpoints(cfg)
 	if err != nil {
 		return nil, err
 	}
 
 	results := make([]struct {
-		data ServiceData
-		tls  TlsStatus
+		data types.ServiceData
+		tls  types.TlsStatus
 	}, len(endpoints))
 	var wg sync.WaitGroup
 
@@ -110,14 +113,14 @@ func (s *Scanner) GetServiceData(cfg *Config) (*ServiceResponse, error) {
 			continue
 		}
 		wg.Add(1)
-		go func(i int, ep Service) {
+		go func(i int, ep config.Service) {
 			defer wg.Done()
 			results[i].data, results[i].tls = s.fetchOne(ep)
 		}(i, ep)
 	}
 	wg.Wait()
 
-	var svcResponse ServiceResponse
+	var svcResponse types.ServiceResponse
 	for _, r := range results {
 		// Disabled endpoints are never fetched, leaving their slot as a
 		// zero-value ServiceData{}; skip them so we don't insert blank
@@ -135,8 +138,8 @@ func (s *Scanner) GetServiceData(cfg *Config) (*ServiceResponse, error) {
 }
 
 // fetchOne performs the HTTP fetch (plus optional API fetch) for a single endpoint.
-func (s *Scanner) fetchOne(endpoint Service) (ServiceData, TlsStatus) {
-	var sd ServiceData
+func (s *Scanner) fetchOne(endpoint config.Service) (types.ServiceData, types.TlsStatus) {
+	var sd types.ServiceData
 	sd.Timestamp = time.Now()
 	sd.ServiceName = endpoint.Name
 	sd.ServiceURL = endpoint.URL
@@ -156,7 +159,7 @@ func (s *Scanner) fetchOne(endpoint Service) (ServiceData, TlsStatus) {
 		slog.Error("Error fetching endpoint", "url", endpoint.URL, "error", err)
 		sd.ServiceHTTPResponse = err.Error()
 		sd.ServiceResponseTime = time.Since(start).Nanoseconds()
-		return sd, TlsStatus{ServiceName: endpoint.Name}
+		return sd, types.TlsStatus{ServiceName: endpoint.Name}
 	}
 	defer func() {
 		if err := res.Body.Close(); err != nil {
@@ -185,18 +188,18 @@ func (s *Scanner) fetchOne(endpoint Service) (ServiceData, TlsStatus) {
 }
 
 // do sends one GET to the endpoint's URL with the GoUp User-Agent.
-func (s *Scanner) do(endpoint Service) (*http.Response, error) {
+func (s *Scanner) do(endpoint config.Service) (*http.Response, error) {
 	req, err := http.NewRequest(http.MethodGet, endpoint.URL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("creating request: %w", err)
 	}
-	req.Header.Set("User-Agent", "GoUp/"+Version)
+	req.Header.Set("User-Agent", "GoUp/"+utils.Version)
 	return s.clientFor(endpoint).Do(req)
 }
 
 // ErrorRetry retries the fetch Retry_Requests times. With no retries
 // configured it returns initialErr unchanged.
-func (s *Scanner) ErrorRetry(endpoint Service, initialErr error) (*http.Response, error) {
+func (s *Scanner) ErrorRetry(endpoint config.Service, initialErr error) (*http.Response, error) {
 	currentErr := initialErr
 	if endpoint.Retry_Requests != nil {
 		for range *endpoint.Retry_Requests {
@@ -212,7 +215,7 @@ func (s *Scanner) ErrorRetry(endpoint Service, initialErr error) (*http.Response
 }
 
 // GetAPIData fetches the endpoint's API_URL into sd.ServiceAPIResponse.
-func (s *Scanner) GetAPIData(endpoint Service, sd *ServiceData, start time.Time) error {
+func (s *Scanner) GetAPIData(endpoint config.Service, sd *types.ServiceData, start time.Time) error {
 	apiReq, err := http.NewRequest(http.MethodGet, *endpoint.API_URL, nil)
 	if err != nil {
 		return err
@@ -221,7 +224,7 @@ func (s *Scanner) GetAPIData(endpoint Service, sd *ServiceData, start time.Time)
 		apiReq.Header.Set("Authorization", "Bearer "+*endpoint.API_KEY)
 	}
 	apiReq.Header.Set("Content-Type", "application/json")
-	apiReq.Header.Set("User-Agent", "GoUp/"+Version)
+	apiReq.Header.Set("User-Agent", "GoUp/"+utils.Version)
 
 	apiRes, err := s.clientFor(endpoint).Do(apiReq)
 	if err != nil {
@@ -264,8 +267,8 @@ func chainExpiry(state *tls.ConnectionState) (soonest time.Time, cert *x509.Cert
 	return cert.NotAfter, cert, true
 }
 
-func checkTls(svcName string, state *tls.ConnectionState) (TlsStatus, error) {
-	status := TlsStatus{ServiceName: svcName}
+func checkTls(svcName string, state *tls.ConnectionState) (types.TlsStatus, error) {
+	status := types.TlsStatus{ServiceName: svcName}
 
 	soonest, c, ok := chainExpiry(state)
 	if !ok {
@@ -279,10 +282,10 @@ func checkTls(svcName string, state *tls.ConnectionState) (TlsStatus, error) {
 	status.Not_after = soonest
 	status.Subject = c.Subject.CommonName
 	status.Issuer = c.Issuer.CommonName
-	status.Is_expired = isExpired(c.NotAfter) // a field, not the gate
-	var chain []CertJSON
+	status.Is_expired = utils.IsExpired(c.NotAfter) // a field, not the gate
+	var chain []types.CertJSON
 	for _, cc := range state.PeerCertificates {
-		chain = append(chain, CertJSON{cc.Subject.CommonName, cc.Issuer.CommonName, cc.NotAfter, cc.IsCA})
+		chain = append(chain, types.CertJSON{Subject: cc.Subject.CommonName, Issuer: cc.Issuer.CommonName, NotAfter: cc.NotAfter, IsCA: cc.IsCA})
 	}
 	b, err := json.Marshal(chain)
 	if err != nil {

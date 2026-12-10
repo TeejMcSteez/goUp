@@ -2,7 +2,7 @@ package workers_test
 
 import (
 	"context"
-	"goUp/utils"
+	"goUp/config"
 	"goUp/workers"
 	"os"
 	"testing"
@@ -27,7 +27,7 @@ func TestHotReloaderStopsOnContextCancel(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		workers.StartHotReloader(ctx, utils.NewConfigStore(tmpFile.Name()))
+		workers.StartHotReloader(ctx, config.NewConfigStore(tmpFile.Name()))
 		close(done)
 	}()
 
@@ -48,7 +48,7 @@ func TestHotReloaderInvalidPathStopsOnContextCancel(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		workers.StartHotReloader(ctx, utils.NewConfigStore("/nonexistent/path/to/config.yml"))
+		workers.StartHotReloader(ctx, config.NewConfigStore("/nonexistent/path/to/config.yml"))
 		close(done)
 	}()
 

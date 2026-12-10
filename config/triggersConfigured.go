@@ -1,4 +1,4 @@
-package utils
+package config
 
 func (m *MQTTTrigger) IsConfigured() bool {
 	return m.Mqtt_broker != nil

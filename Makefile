@@ -61,10 +61,14 @@ test:
 prof:
 	mkdir -p perf
 	go test -benchmem -cpuprofile=perf/server.cpu.out -memprofile=perf/server.mem.out ./server
-	go test -benchmem -cpuprofile=perf/utils.cpu.out  -memprofile=perf/utils.mem.out  ./utils
+	go test -benchmem -cpuprofile=perf/config.cpu.out -memprofile=perf/config.mem.out ./config
+	go test -benchmem -cpuprofile=perf/store.cpu.out -memprofile=perf/store.mem.out ./store
+	go test -benchmem -cpuprofile=perf/monitor.cpu.out -memprofile=perf/monitor.mem.out ./monitor
+	go test -benchmem -cpuprofile=perf/triggers.cpu.out -memprofile=perf/triggers.mem.out ./triggers
+	go test -benchmem -cpuprofile=perf/utils.cpu.out -memprofile=perf/utils.mem.out ./utils
 	go test -benchmem -cpuprofile=perf/workers.cpu.out -memprofile=perf/workers.mem.out ./workers
 
 clean:
 	rm -f $(BINARY)
 	rm -rf perf
-	rm -f server.test utils.test workers.test
+	rm -f *.test

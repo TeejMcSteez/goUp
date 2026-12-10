@@ -1,7 +1,7 @@
-package utils_test
+package store_test
 
 import (
-	"goUp/utils"
+	"goUp/store"
 	"os"
 	"testing"
 )
@@ -25,7 +25,7 @@ services:
 		t.Fatalf("Failed to load configuration file: %v", err)
 	}
 
-	db, err := utils.InitDB(cfg)
+	db, err := store.InitDB(cfg)
 	if err != nil {
 		t.Fatalf("Error occured during DB init: %v", err)
 	}
@@ -38,7 +38,7 @@ services:
 		}
 	}()
 
-	if _, err := utils.GetDatabaseSize(cfg); err != nil {
+	if _, err := store.GetDatabaseSize(cfg); err != nil {
 		t.Fatalf("Error occured getting database statistics: %v", err)
 	}
 }
@@ -62,7 +62,7 @@ services:
 		t.Fatalf("Failed to load configuration file: %v", err)
 	}
 
-	db, err := utils.InitDB(cfg)
+	db, err := store.InitDB(cfg)
 	if err != nil {
 		t.Fatalf("Error occured during DB init: %v", err)
 	}
@@ -75,7 +75,7 @@ services:
 		}
 	}()
 
-	size, err := utils.GetDatabaseSize(cfg)
+	size, err := store.GetDatabaseSize(cfg)
 	if err != nil {
 		t.Fatalf("Error occured getting database statistics: %v", err)
 	}
