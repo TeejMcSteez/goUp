@@ -3,8 +3,8 @@ package server
 import (
 	"database/sql"
 	"embed"
+	"goUp/config"
 	_ "goUp/docs"
-	"goUp/utils"
 	scheduler "goUp/workers"
 	"io/fs"
 	"log/slog"
@@ -14,12 +14,12 @@ import (
 )
 
 type Server struct {
-	db      *sql.DB
-	store   *utils.ConfigStore
-	scd     *scheduler.Scheduler
-	serveUi bool
-	handler *GoupHandler
-	hub     *Hub
+	db       *sql.DB
+	cfgStore *config.ConfigStore
+	scd      *scheduler.Scheduler
+	serveUi  bool
+	handler  *GoupHandler
+	hub      *Hub
 }
 
 type GoupHandler struct {
@@ -45,8 +45,8 @@ func (g *GoupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 var content embed.FS
 
 // Returns a new server instance
-func NewServer(db *sql.DB, scd *scheduler.Scheduler, serveUi bool, handler GoupHandler, hub *Hub, store *utils.ConfigStore) *Server {
-	return &Server{db: db, scd: scd, serveUi: serveUi, handler: &handler, hub: hub, store: store}
+func NewServer(db *sql.DB, scd *scheduler.Scheduler, serveUi bool, handler GoupHandler, hub *Hub, cfgStore *config.ConfigStore) *Server {
+	return &Server{db: db, scd: scd, serveUi: serveUi, handler: &handler, hub: hub, cfgStore: cfgStore}
 }
 
 // Starts server with all handler functions

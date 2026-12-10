@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
-	"goUp/utils"
+	"goUp/config"
+	"goUp/monitor"
+	"goUp/store"
+	"goUp/triggers"
 	"goUp/workers"
 	"log/slog"
 	"net/http"
@@ -21,7 +24,7 @@ import (
 // newTestStore returns a ConfigStore seeded with cfg, backed by a yaml file in
 // t.TempDir() (removed automatically). It goes through LoadFromFile so the
 // store is built exactly like production.
-func newTestStore(t *testing.T, cfg *utils.Config) *utils.ConfigStore {
+func newTestStore(t *testing.T, cfg *config.Config) *config.ConfigStore {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yml")
 	data, err := yaml.Marshal(cfg)
@@ -31,26 +34,26 @@ func newTestStore(t *testing.T, cfg *utils.Config) *utils.ConfigStore {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatalf("Failed to write test config: %v", err)
 	}
-	store := utils.NewConfigStore(path)
-	if err := store.LoadFromFile(); err != nil {
+	cfgStore := config.NewConfigStore(path)
+	if err := cfgStore.LoadFromFile(); err != nil {
 		t.Fatalf("Failed to load test config store: %v", err)
 	}
-	return store
+	return cfgStore
 }
 
 // newTestStoreYAML is newTestStore from raw YAML, for configs a marshalled
 // Config can't express (e.g. no services key at all -> nil Services).
-func newTestStoreYAML(t *testing.T, content string) *utils.ConfigStore {
+func newTestStoreYAML(t *testing.T, content string) *config.ConfigStore {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("Failed to write test config: %v", err)
 	}
-	store := utils.NewConfigStore(path)
-	if err := store.LoadFromFile(); err != nil {
+	cfgStore := config.NewConfigStore(path)
+	if err := cfgStore.LoadFromFile(); err != nil {
 		t.Fatalf("Failed to load test config store: %v", err)
 	}
-	return store
+	return cfgStore
 }
 
 // newTestScheduler creates a scheduler with a long initial duration so the
@@ -60,8 +63,8 @@ func newTestStoreYAML(t *testing.T, content string) *utils.ConfigStore {
 func newTestScheduler(t *testing.T) *workers.Scheduler {
 	t.Helper()
 	var db *sql.DB
-	store := newTestStoreYAML(t, "schedule:\n  span: 60\n  interval: minutes\n")
-	s := workers.NewScheduler(t.Context(), db, utils.NewDispatcher(store), store, nil, utils.NewScanner(), "1.1.1.1:53")
+	cfgStore := newTestStoreYAML(t, "schedule:\n  span: 60\n  interval: minutes\n")
+	s := workers.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, nil, monitor.NewScanner(), "1.1.1.1:53")
 	return s
 }
 
@@ -114,7 +117,7 @@ func TestSchedulerUpdateAndGet(t *testing.T) {
 	s := newTestScheduler(t)
 	defer s.Stop()
 
-	ok := s.Update(utils.ScheduleState{Span: 15, Interval: "seconds"})
+	ok := s.Update(config.ScheduleState{Span: 15, Interval: "seconds"})
 	if !ok {
 		t.Fatal("Expected Update to return true for valid state")
 	}
@@ -141,7 +144,7 @@ func TestSchedulerUpdateInvalidSpan(t *testing.T) {
 		{-1, "span=-1 (negative)"},
 	}
 	for _, tc := range cases {
-		if s.Update(utils.ScheduleState{Span: tc.span, Interval: "minutes"}) {
+		if s.Update(config.ScheduleState{Span: tc.span, Interval: "minutes"}) {
 			t.Errorf("Expected Update to return false for %s", tc.desc)
 		}
 	}
@@ -161,7 +164,7 @@ func TestSchedulerUpdateInvalidInterval(t *testing.T) {
 		{"x", "unknown single char"},
 	}
 	for _, tc := range cases {
-		if s.Update(utils.ScheduleState{Span: 5, Interval: tc.interval}) {
+		if s.Update(config.ScheduleState{Span: 5, Interval: tc.interval}) {
 			t.Errorf("Expected Update to return false for %s", tc.desc)
 		}
 	}
@@ -178,7 +181,7 @@ func TestSchedulerUpdateValidIntervalVariants(t *testing.T) {
 		"h", "hours", "Hours", "HOURS",
 	}
 	for _, interval := range validIntervals {
-		if !s.Update(utils.ScheduleState{Span: 1, Interval: interval}) {
+		if !s.Update(config.ScheduleState{Span: 1, Interval: interval}) {
 			t.Errorf("Expected Update to return true for interval %q", interval)
 		}
 	}
@@ -225,7 +228,7 @@ func TestSchedulerFireDoesNotBlockScheduler(t *testing.T) {
 
 	s.Fire()
 
-	done := make(chan utils.ScheduleState, 1)
+	done := make(chan config.ScheduleState, 1)
 	go func() { done <- s.Get() }()
 
 	select {
@@ -260,17 +263,17 @@ func TestSchedulerFireSkipsOverlappingFetch(t *testing.T) {
 	defer srv.Close()
 
 	dbPath := fmt.Sprintf("./scheduler_fire_skip_%s.db", t.Name())
-	cfg := &utils.Config{
+	cfg := &config.Config{
 		Database_Location: &dbPath,
-		Schedule:          &utils.ScheduleState{Span: 60, Interval: "minutes"},
-		Services: map[string]utils.Service{
+		Schedule:          &config.ScheduleState{Span: 60, Interval: "minutes"},
+		Services: map[string]config.Service{
 			"Slow": {Name: "Slow", URL: srv.URL},
 		},
 	}
 	// The scanner reads endpoints from this config each cycle, so the
 	// fetch always hits the slow server; no shared state to reset.
 
-	db, err := utils.InitDB(cfg)
+	db, err := store.InitDB(cfg)
 	if err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}
@@ -288,8 +291,8 @@ func TestSchedulerFireSkipsOverlappingFetch(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
 	defer slog.SetDefault(prevLogger)
 
-	store := newTestStore(t, cfg)
-	s := workers.NewScheduler(t.Context(), db, utils.NewDispatcher(store), store, nil, utils.NewScanner(), "1.1.1.1:53")
+	cfgStore := newTestStore(t, cfg)
+	s := workers.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, nil, monitor.NewScanner(), "1.1.1.1:53")
 	defer s.Stop()
 
 	// Fire() blocks on the unbuffered s.fire channel until the select loop

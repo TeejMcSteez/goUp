@@ -30,7 +30,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/utils.ServiceData"
+                                "$ref": "#/definitions/types.ServiceData"
                             }
                         }
                     },
@@ -56,7 +56,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/utils.ConfigData"
+                            "$ref": "#/definitions/config.ConfigData"
                         }
                     },
                     "500": {
@@ -158,7 +158,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.DiscordTrigger"
+                            "$ref": "#/definitions/config.DiscordTrigger"
                         }
                     }
                 ],
@@ -232,7 +232,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.GotifyTrigger"
+                            "$ref": "#/definitions/config.GotifyTrigger"
                         }
                     }
                 ],
@@ -306,7 +306,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.HATrigger"
+                            "$ref": "#/definitions/config.HATrigger"
                         }
                     }
                 ],
@@ -380,7 +380,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.MQTTTrigger"
+                            "$ref": "#/definitions/config.MQTTTrigger"
                         }
                     }
                 ],
@@ -500,7 +500,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.Service"
+                            "$ref": "#/definitions/config.Service"
                         }
                     }
                 ],
@@ -552,7 +552,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.Service"
+                            "$ref": "#/definitions/config.Service"
                         }
                     }
                 ],
@@ -603,7 +603,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/utils.Service"
+                            "$ref": "#/definitions/config.Service"
                         }
                     },
                     "400": {
@@ -638,7 +638,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.Service"
+                            "$ref": "#/definitions/config.Service"
                         }
                     }
                 ],
@@ -757,7 +757,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.SlackTrigger"
+                            "$ref": "#/definitions/config.SlackTrigger"
                         }
                     }
                 ],
@@ -831,7 +831,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.SMTPTrigger"
+                            "$ref": "#/definitions/config.SMTPTrigger"
                         }
                     }
                 ],
@@ -905,7 +905,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.TelegramTrigger"
+                            "$ref": "#/definitions/config.TelegramTrigger"
                         }
                     }
                 ],
@@ -979,7 +979,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.WebhookTrigger"
+                            "$ref": "#/definitions/config.WebhookTrigger"
                         }
                     }
                 ],
@@ -1171,7 +1171,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/utils.DatabaseSizePayload"
+                            "$ref": "#/definitions/types.DatabaseSizePayload"
                         }
                     },
                     "405": {
@@ -1218,7 +1218,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/utils.ServiceData"
+                                "$ref": "#/definitions/types.ServiceData"
                             }
                         }
                     },
@@ -1363,7 +1363,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/utils.ScheduleState"
+                            "$ref": "#/definitions/config.ScheduleState"
                         }
                     },
                     "500": {
@@ -1392,7 +1392,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/utils.ScheduleState"
+                            "$ref": "#/definitions/config.ScheduleState"
                         }
                     }
                 ],
@@ -1435,7 +1435,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/utils.ServiceResponse"
+                            "$ref": "#/definitions/types.ServiceResponse"
                         }
                     },
                     "500": {
@@ -1463,7 +1463,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/utils.TlsStatus"
+                                "$ref": "#/definitions/types.TlsStatus"
                             }
                         }
                     },
@@ -1491,7 +1491,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/utils.AverageData"
+                                "$ref": "#/definitions/types.AverageData"
                             }
                         }
                     },
@@ -1506,16 +1506,16 @@ const docTemplate = `{
         },
         "/ws": {
             "get": {
-                "description": "Upgrades the HTTP connection to a websocket. Not a REST call — no request/response body. Once connected, the server pushes a utils.ServiceResponse JSON message on every scheduler fetch cycle.\nThe first message after connecting is the same payload, read from the DB.\nThe client may also send JSON requests ` + "`" + `{\"id\":N,\"type\":\"live\"|\"errors\"|\"uptime\"|\"rt\", \"errParams\"|\"uptimeParams\"|\"rtParams\":{...}}` + "`" + `.\nlive/errors/uptime reply with JSON ` + "`" + `{\"id\":N,\"type\":...,\"data\":...}` + "`" + ` (or ` + "`" + `\"error\"` + "`" + ` on failure); rt replies with a binary message: u32 LE id followed by an encodeFrame frame.",
+                "description": "Upgrades the HTTP connection to a websocket. Not a REST call — no request/response body. Once connected, the server pushes a types.ServiceResponse JSON message on every scheduler fetch cycle.\nThe first message after connecting is the same payload, read from the DB.\nThe client may also send JSON requests ` + "`" + `{\"id\":N,\"type\":\"live\"|\"errors\"|\"uptime\"|\"rt\", \"errParams\"|\"uptimeParams\"|\"rtParams\":{...}}` + "`" + `.\nlive/errors/uptime reply with JSON ` + "`" + `{\"id\":N,\"type\":...,\"data\":...}` + "`" + ` (or ` + "`" + `\"error\"` + "`" + ` on failure); rt replies with a binary message: u32 LE id followed by an encodeFrame frame.",
                 "tags": [
                     "websocket"
                 ],
                 "summary": "Start Websocket connection to receive data on every fetch",
                 "responses": {
                     "101": {
-                        "description": "Switching Protocols; subsequent messages pushed to the client are utils.ServiceResponse JSON",
+                        "description": "Switching Protocols; subsequent messages pushed to the client are types.ServiceResponse JSON",
                         "schema": {
-                            "$ref": "#/definitions/utils.ServiceResponse"
+                            "$ref": "#/definitions/types.ServiceResponse"
                         }
                     },
                     "500": {
@@ -1529,104 +1529,45 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "server.BackoffPayload": {
-            "type": "object",
-            "properties": {
-                "backoff_period": {
-                    "type": "string"
-                }
-            }
-        },
-        "server.DatabaseSizePayload": {
-            "type": "object",
-            "properties": {
-                "db_max_size": {
-                    "type": "string"
-                }
-            }
-        },
-        "server.ServiceUpdatePayload": {
-            "type": "object",
-            "properties": {
-                "old_name": {
-                    "type": "string"
-                },
-                "service": {
-                    "$ref": "#/definitions/utils.Service"
-                }
-            }
-        },
-        "server.SnapshotData": {
-            "type": "object",
-            "properties": {
-                "from": {
-                    "type": "integer",
-                    "example": 1793620800
-                },
-                "to": {
-                    "type": "integer",
-                    "example": 1793621100
-                }
-            }
-        },
-        "utils.AverageData": {
-            "type": "object",
-            "properties": {
-                "average": {
-                    "type": "number"
-                },
-                "name": {
-                    "type": "string"
-                }
-            }
-        },
-        "utils.ConfigData": {
+        "config.ConfigData": {
             "type": "object",
             "properties": {
                 "backoff_period": {
                     "type": "string"
                 },
                 "discord": {
-                    "$ref": "#/definitions/utils.DiscordTrigger"
+                    "$ref": "#/definitions/config.DiscordTrigger"
                 },
                 "gotify": {
-                    "$ref": "#/definitions/utils.GotifyTrigger"
+                    "$ref": "#/definitions/config.GotifyTrigger"
                 },
                 "ha": {
-                    "$ref": "#/definitions/utils.HATrigger"
+                    "$ref": "#/definitions/config.HATrigger"
                 },
                 "mqtt": {
-                    "$ref": "#/definitions/utils.MQTTTrigger"
+                    "$ref": "#/definitions/config.MQTTTrigger"
                 },
                 "services": {
                     "type": "object",
                     "additionalProperties": {
-                        "$ref": "#/definitions/utils.Service"
+                        "$ref": "#/definitions/config.Service"
                     }
                 },
                 "slack": {
-                    "$ref": "#/definitions/utils.SlackTrigger"
+                    "$ref": "#/definitions/config.SlackTrigger"
                 },
                 "smtp": {
-                    "$ref": "#/definitions/utils.SMTPTrigger"
+                    "$ref": "#/definitions/config.SMTPTrigger"
                 },
                 "telegram": {
-                    "$ref": "#/definitions/utils.TelegramTrigger"
+                    "$ref": "#/definitions/config.TelegramTrigger"
                 },
                 "webhook": {
-                    "$ref": "#/definitions/utils.WebhookTrigger"
+                    "$ref": "#/definitions/config.WebhookTrigger"
                 }
             }
         },
-        "utils.DatabaseSizePayload": {
-            "type": "object",
-            "properties": {
-                "size_string": {
-                    "type": "integer"
-                }
-            }
-        },
-        "utils.DiscordTrigger": {
+        "config.DiscordTrigger": {
             "type": "object",
             "properties": {
                 "backoff_Period": {
@@ -1642,7 +1583,7 @@ const docTemplate = `{
                 }
             }
         },
-        "utils.GotifyTrigger": {
+        "config.GotifyTrigger": {
             "type": "object",
             "properties": {
                 "backoff_Period": {
@@ -1665,7 +1606,7 @@ const docTemplate = `{
                 }
             }
         },
-        "utils.HATrigger": {
+        "config.HATrigger": {
             "type": "object",
             "properties": {
                 "backoff_Period": {
@@ -1679,7 +1620,7 @@ const docTemplate = `{
                 }
             }
         },
-        "utils.MQTTTrigger": {
+        "config.MQTTTrigger": {
             "type": "object",
             "properties": {
                 "backoff_Period": {
@@ -1696,7 +1637,7 @@ const docTemplate = `{
                 }
             }
         },
-        "utils.SMTPTrigger": {
+        "config.SMTPTrigger": {
             "type": "object",
             "properties": {
                 "app_Password": {
@@ -1713,7 +1654,7 @@ const docTemplate = `{
                 }
             }
         },
-        "utils.ScheduleState": {
+        "config.ScheduleState": {
             "type": "object",
             "properties": {
                 "interval": {
@@ -1724,7 +1665,7 @@ const docTemplate = `{
                 }
             }
         },
-        "utils.Service": {
+        "config.Service": {
             "type": "object",
             "properties": {
                 "API_KEY": {
@@ -1760,7 +1701,115 @@ const docTemplate = `{
                 }
             }
         },
-        "utils.ServiceData": {
+        "config.SlackTrigger": {
+            "type": "object",
+            "properties": {
+                "backoff_Period": {
+                    "type": "string"
+                },
+                "bot_Username": {
+                    "type": "string"
+                },
+                "slack_Channel": {
+                    "type": "string"
+                },
+                "slack_Token": {
+                    "type": "string"
+                }
+            }
+        },
+        "config.TelegramTrigger": {
+            "type": "object",
+            "properties": {
+                "backoff_Period": {
+                    "type": "string"
+                },
+                "telegram_Channel_Id": {
+                    "type": "string"
+                },
+                "telegram_Token": {
+                    "type": "string"
+                }
+            }
+        },
+        "config.WebhookTrigger": {
+            "type": "object",
+            "properties": {
+                "backoff_Period": {
+                    "type": "string"
+                },
+                "custom_message": {
+                    "type": "string"
+                },
+                "webhook_key_string": {
+                    "description": "Can use any authorization header string\nEx: Basic \u003ccreds\u003e/Digest username=\u003cusername\u003e.../Bearer \u003ctoken_string\u003e",
+                    "type": "string"
+                },
+                "webhook_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "server.BackoffPayload": {
+            "type": "object",
+            "properties": {
+                "backoff_period": {
+                    "type": "string"
+                }
+            }
+        },
+        "server.DatabaseSizePayload": {
+            "type": "object",
+            "properties": {
+                "db_max_size": {
+                    "type": "string"
+                }
+            }
+        },
+        "server.ServiceUpdatePayload": {
+            "type": "object",
+            "properties": {
+                "old_name": {
+                    "type": "string"
+                },
+                "service": {
+                    "$ref": "#/definitions/config.Service"
+                }
+            }
+        },
+        "server.SnapshotData": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "integer",
+                    "example": 1793620800
+                },
+                "to": {
+                    "type": "integer",
+                    "example": 1793621100
+                }
+            }
+        },
+        "types.AverageData": {
+            "type": "object",
+            "properties": {
+                "average": {
+                    "type": "number"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.DatabaseSizePayload": {
+            "type": "object",
+            "properties": {
+                "size_string": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.ServiceData": {
             "type": "object",
             "properties": {
                 "active": {
@@ -1795,61 +1844,30 @@ const docTemplate = `{
                 }
             }
         },
-        "utils.ServiceResponse": {
+        "types.ServiceResponse": {
             "type": "object",
             "properties": {
                 "downed_services": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/utils.ServiceData"
+                        "$ref": "#/definitions/types.ServiceData"
                     }
                 },
                 "services": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/utils.ServiceData"
+                        "$ref": "#/definitions/types.ServiceData"
                     }
                 },
                 "tls_status": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/utils.TlsStatus"
+                        "$ref": "#/definitions/types.TlsStatus"
                     }
                 }
             }
         },
-        "utils.SlackTrigger": {
-            "type": "object",
-            "properties": {
-                "backoff_Period": {
-                    "type": "string"
-                },
-                "bot_Username": {
-                    "type": "string"
-                },
-                "slack_Channel": {
-                    "type": "string"
-                },
-                "slack_Token": {
-                    "type": "string"
-                }
-            }
-        },
-        "utils.TelegramTrigger": {
-            "type": "object",
-            "properties": {
-                "backoff_Period": {
-                    "type": "string"
-                },
-                "telegram_Channel_Id": {
-                    "type": "string"
-                },
-                "telegram_Token": {
-                    "type": "string"
-                }
-            }
-        },
-        "utils.TlsStatus": {
+        "types.TlsStatus": {
             "type": "object",
             "properties": {
                 "chain": {
@@ -1877,24 +1895,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "subject": {
-                    "type": "string"
-                }
-            }
-        },
-        "utils.WebhookTrigger": {
-            "type": "object",
-            "properties": {
-                "backoff_Period": {
-                    "type": "string"
-                },
-                "custom_message": {
-                    "type": "string"
-                },
-                "webhook_key_string": {
-                    "description": "Can use any authorization header string\nEx: Basic \u003ccreds\u003e/Digest username=\u003cusername\u003e.../Bearer \u003ctoken_string\u003e",
-                    "type": "string"
-                },
-                "webhook_url": {
                     "type": "string"
                 }
             }

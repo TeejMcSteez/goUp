@@ -1,4 +1,4 @@
-package utils
+package triggers
 
 import (
 	"context"
@@ -9,6 +9,9 @@ import (
 	"net"
 	"net/smtp"
 	"strings"
+
+	"goUp/types"
+	"goUp/utils"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 )
@@ -21,7 +24,7 @@ var (
 
 // buildPayload is buildMessage for postJSON: returns the value to marshal
 // instead of an encoded reader, applying any custom message template.
-func (w *WebhookTrigger) buildPayload(data []ServiceData) (any, error) {
+func (w *Webhook) buildPayload(data []types.ServiceData) (any, error) {
 	if w.Custom_message == nil {
 		return data, nil
 	}
@@ -63,7 +66,7 @@ func buildMqtt(m Message) any {
 	}
 }
 
-func (m *MQTTTrigger) Send(ctx context.Context, msg Message) error {
+func (m *MQTT) Send(ctx context.Context, msg Message) error {
 	var connectHandler mqtt.OnConnectHandler = func(client mqtt.Client) {
 		slog.Info("Connected to MQTT broker")
 	}
@@ -116,7 +119,7 @@ func waitToken(ctx context.Context, t mqtt.Token) error {
 	}
 }
 
-func (e *SMTPTrigger) Send(ctx context.Context, m Message) error {
+func (e *SMTP) Send(ctx context.Context, m Message) error {
 	host, _, err := net.SplitHostPort(*e.SMTPServer)
 	if err != nil {
 		host = *e.SMTPServer
@@ -153,7 +156,7 @@ func (e *SMTPTrigger) Send(ctx context.Context, m Message) error {
 }
 
 // servicesText formats downed services for plain-text chat triggers.
-func servicesText(services []ServiceData) string {
+func servicesText(services []types.ServiceData) string {
 	var text strings.Builder
 	for _, entry := range services {
 		fmt.Fprintf(&text, "Service: %s\nResponse: %s\nAPI Response: %s\n\n", entry.ServiceName, entry.ServiceHTTPResponse, entry.ServiceAPIResponse)
@@ -161,7 +164,7 @@ func servicesText(services []ServiceData) string {
 	return text.String()
 }
 
-func (w *WebhookTrigger) Send(ctx context.Context, m Message) error {
+func (w *Webhook) Send(ctx context.Context, m Message) error {
 	if !w.IsConfigured() {
 		return errors.New("webhook trigger is not configured")
 	}
@@ -195,7 +198,7 @@ func (w *WebhookTrigger) Send(ctx context.Context, m Message) error {
 	return postJSON(ctx, *w.Webhook_url, payload, opts...)
 }
 
-func (g *GotifyTrigger) Send(ctx context.Context, m Message) error {
+func (g *Gotify) Send(ctx context.Context, m Message) error {
 	if !g.IsConfigured() {
 		return errors.New("gotify trigger is not configured")
 	}
@@ -239,7 +242,7 @@ func (g *GotifyTrigger) Send(ctx context.Context, m Message) error {
 	}, header("X-Gotify-Key", *g.Gotify_Token), expectStatus(200))
 }
 
-func (s *SlackTrigger) Send(ctx context.Context, m Message) error {
+func (s *Slack) Send(ctx context.Context, m Message) error {
 	if !s.IsConfigured() {
 		return errors.New("slack trigger is not configured")
 	}
@@ -274,7 +277,7 @@ func (s *SlackTrigger) Send(ctx context.Context, m Message) error {
 	}, header("Authorization", "Bearer "+*s.Slack_Token), expectOkField())
 }
 
-func (t *TelegramTrigger) Send(ctx context.Context, m Message) error {
+func (t *Telegram) Send(ctx context.Context, m Message) error {
 	if !t.IsConfigured() {
 		return errors.New("telegram trigger is not configured")
 	}
@@ -303,7 +306,7 @@ func (t *TelegramTrigger) Send(ctx context.Context, m Message) error {
 	}, expectOkField())
 }
 
-func (h *HATrigger) Send(ctx context.Context, m Message) error {
+func (h *HomeAssistant) Send(ctx context.Context, m Message) error {
 	if !h.IsConfigured() {
 		return errors.New("home assistant trigger is not configured")
 	}
@@ -347,7 +350,7 @@ func sendDiscordChunks(ctx context.Context, chunks []string, dAuth string, url s
 	return errs
 }
 
-func (d *DiscordTrigger) Send(ctx context.Context, m Message) error {
+func (d *Discord) Send(ctx context.Context, m Message) error {
 	if !d.IsConfigured() {
 		return errors.New("discord trigger is not configured")
 	}
@@ -374,6 +377,6 @@ func (d *DiscordTrigger) Send(ctx context.Context, m Message) error {
 	}
 
 	url := fmt.Sprintf("https://discord.com/api/channels/%s/messages", *d.Discord_Channel)
-	chunks := chunkMessage(content, 2000)
+	chunks := utils.ChunkMessage(content, 2000)
 	return sendDiscordChunks(ctx, chunks, *d.Discord_Auth, url)
 }

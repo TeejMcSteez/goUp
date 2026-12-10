@@ -1,7 +1,8 @@
-package utils
+package store
 
 import (
 	"errors"
+	"goUp/config"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -13,9 +14,9 @@ For regular files returns the size in bytes; system-dependent for others
 
 https://pkg.go.dev/io/fs#FileInfo.Size
 */
-func GetDatabaseSize(cfg *Config) (int64, error) {
+func GetDatabaseSize(cfg *config.Config) (int64, error) {
 	if cfg == nil || cfg.Database_Location == nil {
-		return 0, &NoConfigError{"error getting size", "configuration not found in memory"}
+		return 0, &config.NoConfigError{Field: "error getting size", Reason: "configuration not found in memory"}
 	}
 	loc := *cfg.Database_Location
 	total := int64(0)

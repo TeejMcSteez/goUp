@@ -1,29 +1,22 @@
-package utils
+package monitor
 
 import (
 	"database/sql"
-	"fmt"
+	"goUp/config"
+	"goUp/store"
+	"goUp/types"
 	"log/slog"
 	"slices"
 	"strconv"
 	"time"
 )
 
-type NoConfigError struct {
-	Field  string
-	Reason string
-}
-
-func (e *NoConfigError) Error() string {
-	return fmt.Sprintf("failed to check data for field '%s': %s", e.Field, e.Reason)
-}
-
 // Takes in service data and checks for any bad responses
 // Valid responses will either be configured or will be the default 200
-func Check(cfg *Config, data []ServiceData) ([]ServiceData, error) {
-	var ret []ServiceData
+func Check(cfg *config.Config, data []types.ServiceData) ([]types.ServiceData, error) {
+	var ret []types.ServiceData
 	if cfg == nil {
-		return nil, &NoConfigError{"configuration", "cannot be nil"}
+		return nil, &config.NoConfigError{Field: "configuration", Reason: "cannot be nil"}
 	}
 	services := cfg.Services
 	for i := range data {
@@ -45,8 +38,8 @@ func Check(cfg *Config, data []ServiceData) ([]ServiceData, error) {
 }
 
 // Returns the uptime average for a service or error
-func GetUptimeAverage(db *sql.DB, cfg *Config, name string) (*float64, error) {
-	data, err := GetDataForService(db, name)
+func GetUptimeAverage(db *sql.DB, cfg *config.Config, name string) (*float64, error) {
+	data, err := store.GetDataForService(db, name)
 	if err != nil {
 		return nil, err
 	}
@@ -72,14 +65,14 @@ func GetUptimeAverage(db *sql.DB, cfg *Config, name string) (*float64, error) {
 // Proposed: Could change SQL from text to integer to avoid all these helper functions and use the WHERE
 // clause to filter data over a range however this doesn't require any database mechanics
 // and stays simpler by just collecting data over a range in Go over SQL
-func GetPastHourUptime(db *sql.DB, cfg *Config, name string) (*float64, error) {
+func GetPastHourUptime(db *sql.DB, cfg *config.Config, name string) (*float64, error) {
 	now := time.Now()
 	since := now.Add(-time.Hour)
-	data, err := GetDataForService(db, name)
+	data, err := store.GetDataForService(db, name)
 	if err != nil {
 		return nil, err
 	}
-	var pastHr []ServiceData
+	var pastHr []types.ServiceData
 	for _, d := range data {
 		if d.Timestamp.After(since) && d.Timestamp.Before(now) {
 			pastHr = append(pastHr, d)
@@ -104,14 +97,14 @@ func GetPastHourUptime(db *sql.DB, cfg *Config, name string) (*float64, error) {
 	return &rounded_average, nil
 }
 
-func GetPast12HourUptime(db *sql.DB, cfg *Config, name string) (*float64, error) {
+func GetPast12HourUptime(db *sql.DB, cfg *config.Config, name string) (*float64, error) {
 	now := time.Now()
 	since := now.Add(-time.Hour * 12)
-	data, err := GetDataForService(db, name)
+	data, err := store.GetDataForService(db, name)
 	if err != nil {
 		return nil, err
 	}
-	var pastHr []ServiceData
+	var pastHr []types.ServiceData
 	for _, d := range data {
 		if d.Timestamp.After(since) && d.Timestamp.Before(now) {
 			pastHr = append(pastHr, d)
@@ -136,14 +129,14 @@ func GetPast12HourUptime(db *sql.DB, cfg *Config, name string) (*float64, error)
 	return &rounded_average, nil
 }
 
-func GetPastDayUptime(db *sql.DB, cfg *Config, name string) (*float64, error) {
+func GetPastDayUptime(db *sql.DB, cfg *config.Config, name string) (*float64, error) {
 	now := time.Now()
 	since := now.Add(-time.Hour * 24)
-	data, err := GetDataForService(db, name)
+	data, err := store.GetDataForService(db, name)
 	if err != nil {
 		return nil, err
 	}
-	var pastHr []ServiceData
+	var pastHr []types.ServiceData
 	for _, d := range data {
 		if d.Timestamp.After(since) && d.Timestamp.Before(now) {
 			pastHr = append(pastHr, d)
@@ -168,14 +161,14 @@ func GetPastDayUptime(db *sql.DB, cfg *Config, name string) (*float64, error) {
 	return &rounded_average, nil
 }
 
-func GetPastWeekUptime(db *sql.DB, cfg *Config, name string) (*float64, error) {
+func GetPastWeekUptime(db *sql.DB, cfg *config.Config, name string) (*float64, error) {
 	now := time.Now()
 	since := now.Add(-time.Hour * 168) // 168 hours in a week
-	data, err := GetDataForService(db, name)
+	data, err := store.GetDataForService(db, name)
 	if err != nil {
 		return nil, err
 	}
-	var pastHr []ServiceData
+	var pastHr []types.ServiceData
 	for _, d := range data {
 		if d.Timestamp.After(since) && d.Timestamp.Before(now) {
 			pastHr = append(pastHr, d)
@@ -200,14 +193,14 @@ func GetPastWeekUptime(db *sql.DB, cfg *Config, name string) (*float64, error) {
 	return &rounded_average, nil
 }
 
-func GetPastMonthUptime(db *sql.DB, cfg *Config, name string) (*float64, error) {
+func GetPastMonthUptime(db *sql.DB, cfg *config.Config, name string) (*float64, error) {
 	now := time.Now()
 	since := now.Add(-time.Hour * 730) // 730 hours in a month (roughly)
-	data, err := GetDataForService(db, name)
+	data, err := store.GetDataForService(db, name)
 	if err != nil {
 		return nil, err
 	}
-	var pastHr []ServiceData
+	var pastHr []types.ServiceData
 	for _, d := range data {
 		if d.Timestamp.After(since) && d.Timestamp.Before(now) {
 			pastHr = append(pastHr, d)
@@ -232,14 +225,14 @@ func GetPastMonthUptime(db *sql.DB, cfg *Config, name string) (*float64, error) 
 	return &rounded_average, nil
 }
 
-func GetPastYearUptime(db *sql.DB, cfg *Config, name string) (*float64, error) {
+func GetPastYearUptime(db *sql.DB, cfg *config.Config, name string) (*float64, error) {
 	now := time.Now()
 	since := now.Add(-time.Hour * 8760) // 8760 hours in a year (roughly)
-	data, err := GetDataForService(db, name)
+	data, err := store.GetDataForService(db, name)
 	if err != nil {
 		return nil, err
 	}
-	var pastHr []ServiceData
+	var pastHr []types.ServiceData
 	for _, d := range data {
 		if d.Timestamp.After(since) && d.Timestamp.Before(now) {
 			pastHr = append(pastHr, d)

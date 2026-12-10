@@ -2,7 +2,8 @@ package workers
 
 import (
 	"context"
-	"goUp/utils"
+	"goUp/config"
+	"goUp/store"
 	"log/slog"
 	"time"
 )
@@ -10,19 +11,19 @@ import (
 // StartHotReloader polls the store's config file and republishes it through
 // the store when it is edited externally. The store's subscribers (reschedule,
 // websocket notice, database GC) run as part of Reload.
-func StartHotReloader(ctx context.Context, store *utils.ConfigStore) {
-	startHotReloader(ctx, store, 5*time.Second)
+func StartHotReloader(ctx context.Context, cfgStore *config.ConfigStore) {
+	startHotReloader(ctx, cfgStore, 5*time.Second)
 }
 
 // StartHotReloaderWithInterval is StartHotReloader with a configurable poll
 // interval. Intended for tests that need the reloader to fire quickly.
-func StartHotReloaderWithInterval(ctx context.Context, store *utils.ConfigStore, interval time.Duration) {
-	startHotReloader(ctx, store, interval)
+func StartHotReloaderWithInterval(ctx context.Context, cfgStore *config.ConfigStore, interval time.Duration) {
+	startHotReloader(ctx, cfgStore, interval)
 }
 
-func startHotReloader(ctx context.Context, store *utils.ConfigStore, interval time.Duration) {
-	path := store.Path()
-	lastModTime, err := utils.GetFileTimestamp(path)
+func startHotReloader(ctx context.Context, cfgStore *config.ConfigStore, interval time.Duration) {
+	path := cfgStore.Path()
+	lastModTime, err := store.GetFileTimestamp(path)
 	if err != nil {
 		slog.Error("Failed to get file information while starting hot reloading service", "error", err)
 	}
@@ -33,7 +34,7 @@ func startHotReloader(ctx context.Context, store *utils.ConfigStore, interval ti
 	for {
 		select {
 		case <-ticker.C:
-			t, err := utils.GetFileTimestamp(path)
+			t, err := store.GetFileTimestamp(path)
 			if err != nil {
 				slog.Error("Failed to get file information while reloading", "error", err)
 				continue
@@ -44,7 +45,7 @@ func startHotReloader(ctx context.Context, store *utils.ConfigStore, interval ti
 			lastModTime = t
 			// Reload skips content the store wrote itself (hash match), so
 			// program writes don't trigger a redundant reload.
-			changed, err := store.Reload()
+			changed, err := cfgStore.Reload()
 			if err != nil {
 				// keep serving the last good config; a later save may fix it
 				slog.Error("Hot reload failed loading config", "error", err)

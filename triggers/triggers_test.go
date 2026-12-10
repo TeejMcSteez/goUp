@@ -1,10 +1,12 @@
-package utils_test
+package triggers_test
 
 import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"goUp/utils"
+	"goUp/config"
+	"goUp/triggers"
+	"goUp/types"
 	"io"
 	"net"
 	"net/http"
@@ -24,7 +26,7 @@ import (
 func interceptTLS(t *testing.T, handler http.HandlerFunc) (*httptest.Server, func()) {
 	t.Helper()
 	server := httptest.NewTLSServer(handler)
-	restore := utils.SetHTTPClientTransport(&http.Transport{
+	restore := triggers.SetHTTPClientTransport(&http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return net.Dial("tcp", server.Listener.Addr().String())
@@ -37,45 +39,54 @@ func interceptTLS(t *testing.T, handler http.HandlerFunc) (*httptest.Server, fun
 }
 
 // send delivers m through n and fails the test on error.
-func send(t *testing.T, n utils.Notifier, m utils.Message) {
+func send(t *testing.T, n triggers.Notifier, m triggers.Message) {
 	t.Helper()
 	if err := n.Send(context.Background(), m); err != nil {
 		t.Fatalf("%s Send(%s) failed: %v", n.Name(), m.Kind, err)
 	}
 }
 
-func alert(data []utils.ServiceData) utils.Message {
-	return utils.Message{Kind: utils.KindAlert, Services: data}
+func alert(data []types.ServiceData) triggers.Message {
+	return triggers.Message{Kind: triggers.KindAlert, Services: data}
 }
 
-var clearMsg = utils.Message{Kind: utils.KindClear}
+var clearMsg = triggers.Message{Kind: triggers.KindClear}
 
-func TestSetupTrigger(t *testing.T) {
+func TestNotifiers(t *testing.T) {
 	broker := "tcp://localhost:1883"
 	webhookURL := "http://localhost/webhook"
-	cfg := &utils.Config{
-		Triggers: utils.Trigger{
-			MQTT: utils.MQTTTrigger{
-				Mqtt_broker: &broker,
-			},
-			Webhook: utils.WebhookTrigger{
-				Webhook_url: &webhookURL,
-			},
+	global := "10m"
+	own := "1m"
+	ns := triggers.Notifiers(config.Trigger{
+		Backoff_Period: &global,
+		MQTT:           config.MQTTTrigger{Mqtt_broker: &broker},
+		Webhook: config.WebhookTrigger{
+			Webhook_url: &webhookURL,
+			Backoff:     config.Backoff{Backoff_Period: &own},
 		},
-	}
+	})
 
-	triggers := utils.SetupTrigger(cfg)
-
-	if triggers.MQTT.Mqtt_broker == nil || *triggers.MQTT.Mqtt_broker != broker {
-		t.Errorf("Expected MQTT broker %s, got %v", broker, triggers.MQTT.Mqtt_broker)
+	if len(ns) != 2 {
+		t.Fatalf("expected 2 configured notifiers, got %d", len(ns))
 	}
-	if triggers.Webhook.Webhook_url == nil || *triggers.Webhook.Webhook_url != webhookURL {
-		t.Errorf("Expected Webhook URL %s, got %v", webhookURL, triggers.Webhook.Webhook_url)
+	mq, ok := ns[0].(*triggers.MQTT)
+	if !ok || mq.Mqtt_broker == nil || *mq.Mqtt_broker != broker {
+		t.Errorf("expected MQTT notifier with broker %s, got %#v", broker, ns[0])
+	}
+	if got := ns[0].BackoffDuration(); got != 10*time.Minute {
+		t.Errorf("MQTT should inherit global backoff 10m, got %s", got)
+	}
+	wh, ok := ns[1].(*triggers.Webhook)
+	if !ok || wh.Webhook_url == nil || *wh.Webhook_url != webhookURL {
+		t.Errorf("expected Webhook notifier with URL %s, got %#v", webhookURL, ns[1])
+	}
+	if got := ns[1].BackoffDuration(); got != time.Minute {
+		t.Errorf("Webhook should use its own backoff 1m, got %s", got)
 	}
 }
 
 func TestFireWebhook(t *testing.T) {
-	var receivedData []utils.ServiceData
+	var receivedData []types.ServiceData
 
 	// Mock server to receive the webhook
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,18 +120,18 @@ func TestFireWebhook(t *testing.T) {
 	defer server.Close()
 
 	key := "Bearer test-key"
-	trigger := utils.Trigger{
-		Webhook: utils.WebhookTrigger{
+	trigger := config.Trigger{
+		Webhook: config.WebhookTrigger{
 			Webhook_url:        &server.URL,
 			Webhook_key_string: &key,
 		},
 	}
 
-	testData := []utils.ServiceData{
+	testData := []types.ServiceData{
 		{ServiceName: "down_service", ServiceHTTPResponse: "503", Error: true},
 	}
 
-	send(t, &trigger.Webhook, alert(testData))
+	send(t, &triggers.Webhook{WebhookTrigger: trigger.Webhook}, alert(testData))
 
 	if len(receivedData) != 1 {
 		t.Fatalf("Expected to receive 1 service data object, got %d", len(receivedData))
@@ -132,13 +143,13 @@ func TestFireWebhook(t *testing.T) {
 
 func TestWebhookCustomMessage(t *testing.T) {
 	customMessage := `{"message": "Services are down!", "services": []}`
-	trigger := utils.Trigger{
-		Webhook: utils.WebhookTrigger{
+	trigger := config.Trigger{
+		Webhook: config.WebhookTrigger{
 			Custom_message: &customMessage,
 		},
 	}
 
-	testData := []utils.ServiceData{
+	testData := []types.ServiceData{
 		{ServiceName: "down_service", ServiceHTTPResponse: "503", Error: true},
 	}
 
@@ -158,7 +169,7 @@ func TestWebhookCustomMessage(t *testing.T) {
 	defer server.Close()
 
 	trigger.Webhook.Webhook_url = &server.URL
-	send(t, &trigger.Webhook, alert(testData))
+	send(t, &triggers.Webhook{WebhookTrigger: trigger.Webhook}, alert(testData))
 
 	if msg, ok := receivedPayload["message"]; !ok || msg != "Services are down!" {
 		t.Errorf("Expected custom message 'Services are down!', got '%v'", msg)
@@ -182,69 +193,6 @@ func TestWebhookCustomMessage(t *testing.T) {
 	}
 }
 
-func TestMQTTIsConfigured(t *testing.T) {
-	m := utils.MQTTTrigger{}
-	if m.IsConfigured() {
-		t.Error("expected false when broker is nil")
-	}
-	broker := "tcp://localhost:1883"
-	m.Mqtt_broker = &broker
-	if !m.IsConfigured() {
-		t.Error("expected true when broker is set")
-	}
-}
-
-func TestWebhookIsConfigured(t *testing.T) {
-	w := utils.WebhookTrigger{}
-	if w.IsConfigured() {
-		t.Error("expected false when URL is nil")
-	}
-	url := "http://localhost/hook"
-	w.Webhook_url = &url
-	if !w.IsConfigured() {
-		t.Error("expected true when URL is set")
-	}
-}
-
-func TestSMTPIsConfigured(t *testing.T) {
-	e := utils.SMTPTrigger{}
-	if e.IsConfigured() {
-		t.Error("expected false when unconfigured")
-	}
-	server := "smtp.example.com:587"
-	email := "user@example.com"
-	pass := "secret"
-	e.SMTPServer = &server
-	if e.IsConfigured() {
-		t.Error("expected false with only server set")
-	}
-	e.Email = &email
-	if e.IsConfigured() {
-		t.Error("expected false with server and email but no password")
-	}
-	e.App_Password = &pass
-	if !e.IsConfigured() {
-		t.Error("expected true when all three fields are set")
-	}
-}
-
-func TestGotifyIsConfigured(t *testing.T) {
-	g := utils.GotifyTrigger{}
-	if g.IsConfigured() {
-		t.Error("expected false when unconfigured")
-	}
-	srv := "http://gotify.example.com"
-	g.Gotify_Server = &srv
-	if g.IsConfigured() {
-		t.Error("expected false with only server set")
-	}
-	tok := "token123"
-	g.Gotify_Token = &tok
-	if !g.IsConfigured() {
-		t.Error("expected true when server and token are set")
-	}
-}
-
 func TestFireGotify(t *testing.T) {
 	var gotPath, gotKey string
 	var gotBody []byte
@@ -260,17 +208,17 @@ func TestFireGotify(t *testing.T) {
 	title := "Test Alert"
 	priority := 7
 	token := "gotify-token"
-	g := utils.GotifyTrigger{
+	g := config.GotifyTrigger{
 		Gotify_Server:   &server.URL,
 		Gotify_Token:    &token,
 		Gotify_Title:    &title,
 		Gotify_Priority: &priority,
 	}
 
-	data := []utils.ServiceData{
+	data := []types.ServiceData{
 		{ServiceName: "api", ServiceHTTPResponse: "500", ServiceAPIResponse: "error"},
 	}
-	send(t, &g, alert(data))
+	send(t, &triggers.Gotify{GotifyTrigger: g}, alert(data))
 
 	if gotPath != "/message" {
 		t.Errorf("expected path /message, got %s", gotPath)
@@ -303,11 +251,11 @@ func TestFireGotifyDefaults(t *testing.T) {
 	defer server.Close()
 
 	token := "tok"
-	g := utils.GotifyTrigger{
+	g := config.GotifyTrigger{
 		Gotify_Server: &server.URL,
 		Gotify_Token:  &token,
 	}
-	send(t, &g, alert([]utils.ServiceData{{ServiceName: "svc"}}))
+	send(t, &triggers.Gotify{GotifyTrigger: g}, alert([]types.ServiceData{{ServiceName: "svc"}}))
 
 	var payload map[string]any
 	if err := json.Unmarshal(gotBody, &payload); err != nil {
@@ -318,23 +266,6 @@ func TestFireGotifyDefaults(t *testing.T) {
 	}
 	if payload["priority"].(float64) != 5 {
 		t.Errorf("expected default priority 5, got %v", payload["priority"])
-	}
-}
-
-func TestSlackIsConfigured(t *testing.T) {
-	s := utils.SlackTrigger{}
-	if s.IsConfigured() {
-		t.Error("expected false when unconfigured")
-	}
-	tok := "xoxb-token"
-	s.Slack_Token = &tok
-	if s.IsConfigured() {
-		t.Error("expected false with only token set")
-	}
-	ch := "#alerts"
-	s.Slack_Channel = &ch
-	if !s.IsConfigured() {
-		t.Error("expected true when token and channel are set")
 	}
 }
 
@@ -353,15 +284,15 @@ func TestFireSlack(t *testing.T) {
 
 	tok := "xoxb-slack-token"
 	ch := "#ops"
-	s := utils.SlackTrigger{
+	s := config.SlackTrigger{
 		Slack_Token:   &tok,
 		Slack_Channel: &ch,
 	}
 
-	data := []utils.ServiceData{
+	data := []types.ServiceData{
 		{ServiceName: "db", ServiceHTTPResponse: "503"},
 	}
-	send(t, &s, alert(data))
+	send(t, &triggers.Slack{SlackTrigger: s}, alert(data))
 
 	if gotAuth != "Bearer "+tok {
 		t.Errorf("expected Authorization 'Bearer %s', got %q", tok, gotAuth)
@@ -397,12 +328,12 @@ func TestFireSlackCustomUsername(t *testing.T) {
 	tok := "tok"
 	ch := "#ch"
 	name := "Watcher"
-	s := utils.SlackTrigger{
+	s := config.SlackTrigger{
 		Slack_Token:   &tok,
 		Slack_Channel: &ch,
 		Bot_Username:  &name,
 	}
-	send(t, &s, alert([]utils.ServiceData{{ServiceName: "svc"}}))
+	send(t, &triggers.Slack{SlackTrigger: s}, alert([]types.ServiceData{{ServiceName: "svc"}}))
 
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(gotBody), &payload); err != nil {
@@ -410,23 +341,6 @@ func TestFireSlackCustomUsername(t *testing.T) {
 	}
 	if payload["username"] != name {
 		t.Errorf("expected username %q, got %v", name, payload["username"])
-	}
-}
-
-func TestTelegramIsConfigured(t *testing.T) {
-	tg := utils.TelegramTrigger{}
-	if tg.IsConfigured() {
-		t.Error("expected false when unconfigured")
-	}
-	tok := "bot-token"
-	tg.Telegram_Token = &tok
-	if tg.IsConfigured() {
-		t.Error("expected false with only token set")
-	}
-	ch := "-1001234567890"
-	tg.Telegram_Channel_Id = &ch
-	if !tg.IsConfigured() {
-		t.Error("expected true when token and channel ID are set")
 	}
 }
 
@@ -443,15 +357,15 @@ func TestFireTelegram(t *testing.T) {
 
 	tok := "123456:ABC-telegram-token"
 	ch := "-1001234567890"
-	tg := utils.TelegramTrigger{
+	tg := config.TelegramTrigger{
 		Telegram_Token:      &tok,
 		Telegram_Channel_Id: &ch,
 	}
 
-	data := []utils.ServiceData{
+	data := []types.ServiceData{
 		{ServiceName: "cache", ServiceHTTPResponse: "500"},
 	}
-	send(t, &tg, alert(data))
+	send(t, &triggers.Telegram{TelegramTrigger: tg}, alert(data))
 
 	var payload map[string]any
 	if err := json.Unmarshal(gotBody, &payload); err != nil {
@@ -462,23 +376,6 @@ func TestFireTelegram(t *testing.T) {
 	}
 	if payload["text"] == "" {
 		t.Error("expected non-empty text in Telegram payload")
-	}
-}
-
-func TestHAIsConfigured(t *testing.T) {
-	h := utils.HATrigger{}
-	if h.IsConfigured() {
-		t.Error("expected false when unconfigured")
-	}
-	url := "http://homeassistant.local:8123"
-	h.HA_URL = &url
-	if h.IsConfigured() {
-		t.Error("expected false with only URL set")
-	}
-	tok := "ha-long-lived-token"
-	h.HA_Token = &tok
-	if !h.IsConfigured() {
-		t.Error("expected true when URL and token are set")
 	}
 }
 
@@ -495,15 +392,15 @@ func TestFireHA(t *testing.T) {
 	defer server.Close()
 
 	tok := "ha-token"
-	h := utils.HATrigger{
+	h := config.HATrigger{
 		HA_URL:   &server.URL,
 		HA_Token: &tok,
 	}
 
-	data := []utils.ServiceData{
+	data := []types.ServiceData{
 		{ServiceName: "lights", ServiceHTTPResponse: "503"},
 	}
-	send(t, &h, alert(data))
+	send(t, &triggers.HomeAssistant{HATrigger: h}, alert(data))
 
 	if gotPath != "/api/events/goup_alert" {
 		t.Errorf("expected path /api/events/goup_alert, got %s", gotPath)
@@ -521,23 +418,6 @@ func TestFireHA(t *testing.T) {
 	}
 }
 
-func TestDiscordIsConfigured(t *testing.T) {
-	d := utils.DiscordTrigger{}
-	if d.IsConfigured() {
-		t.Error("expected false when unconfigured")
-	}
-	auth := "Bot my-discord-token"
-	d.Discord_Auth = &auth
-	if d.IsConfigured() {
-		t.Error("expected false with only auth set")
-	}
-	ch := "123456789012345678"
-	d.Discord_Channel = &ch
-	if !d.IsConfigured() {
-		t.Error("expected true when auth and channel are set")
-	}
-}
-
 func TestFireDiscord(t *testing.T) {
 	var gotAuth string
 	var gotBody []byte
@@ -551,15 +431,15 @@ func TestFireDiscord(t *testing.T) {
 
 	auth := "Bot discord-bot-token"
 	ch := "987654321098765432"
-	d := utils.DiscordTrigger{
+	d := config.DiscordTrigger{
 		Discord_Auth:    &auth,
 		Discord_Channel: &ch,
 	}
 
-	data := []utils.ServiceData{
+	data := []types.ServiceData{
 		{ServiceName: "api", ServiceHTTPResponse: "500"},
 	}
-	send(t, &d, alert(data))
+	send(t, &triggers.Discord{DiscordTrigger: d}, alert(data))
 
 	if gotAuth != auth {
 		t.Errorf("expected Authorization %q, got %q", auth, gotAuth)
@@ -593,11 +473,11 @@ func TestWebhookClear(t *testing.T) {
 	defer server.Close()
 
 	key := "Bearer test-key"
-	w := utils.WebhookTrigger{
+	w := config.WebhookTrigger{
 		Webhook_url:        &server.URL,
 		Webhook_key_string: &key,
 	}
-	send(t, &w, clearMsg)
+	send(t, &triggers.Webhook{WebhookTrigger: w}, clearMsg)
 
 	if gotAuth != key {
 		t.Errorf("expected Authorization %q, got %q", key, gotAuth)
@@ -626,12 +506,12 @@ func TestFireGotifyClear(t *testing.T) {
 
 	title := "Test Alert"
 	token := "gotify-token"
-	g := utils.GotifyTrigger{
+	g := config.GotifyTrigger{
 		Gotify_Server: &server.URL,
 		Gotify_Token:  &token,
 		Gotify_Title:  &title,
 	}
-	send(t, &g, clearMsg)
+	send(t, &triggers.Gotify{GotifyTrigger: g}, clearMsg)
 
 	if gotPath != "/message" {
 		t.Errorf("expected path /message, got %s", gotPath)
@@ -661,11 +541,11 @@ func TestFireGotifyClearDefaultTitle(t *testing.T) {
 	defer server.Close()
 
 	token := "tok"
-	g := utils.GotifyTrigger{
+	g := config.GotifyTrigger{
 		Gotify_Server: &server.URL,
 		Gotify_Token:  &token,
 	}
-	send(t, &g, clearMsg)
+	send(t, &triggers.Gotify{GotifyTrigger: g}, clearMsg)
 
 	var payload map[string]any
 	if err := json.Unmarshal(gotBody, &payload); err != nil {
@@ -691,11 +571,11 @@ func TestFireSlackClear(t *testing.T) {
 
 	tok := "xoxb-slack-token"
 	ch := "#ops"
-	s := utils.SlackTrigger{
+	s := config.SlackTrigger{
 		Slack_Token:   &tok,
 		Slack_Channel: &ch,
 	}
-	send(t, &s, clearMsg)
+	send(t, &triggers.Slack{SlackTrigger: s}, clearMsg)
 
 	if gotAuth != "Bearer "+tok {
 		t.Errorf("expected Authorization 'Bearer %s', got %q", tok, gotAuth)
@@ -729,11 +609,11 @@ func TestFireTelegramClear(t *testing.T) {
 
 	tok := "123456:ABC-telegram-token"
 	ch := "-1001234567890"
-	tg := utils.TelegramTrigger{
+	tg := config.TelegramTrigger{
 		Telegram_Token:      &tok,
 		Telegram_Channel_Id: &ch,
 	}
-	send(t, &tg, clearMsg)
+	send(t, &triggers.Telegram{TelegramTrigger: tg}, clearMsg)
 
 	var payload map[string]any
 	if err := json.Unmarshal(gotBody, &payload); err != nil {
@@ -760,11 +640,11 @@ func TestFireHAClear(t *testing.T) {
 	defer server.Close()
 
 	tok := "ha-token"
-	h := utils.HATrigger{
+	h := config.HATrigger{
 		HA_URL:   &server.URL,
 		HA_Token: &tok,
 	}
-	send(t, &h, clearMsg)
+	send(t, &triggers.HomeAssistant{HATrigger: h}, clearMsg)
 
 	if gotPath != "/api/events/goup_alert" {
 		t.Errorf("expected path /api/events/goup_alert, got %s", gotPath)
@@ -795,11 +675,11 @@ func TestFireDiscordClear(t *testing.T) {
 
 	auth := "Bot discord-bot-token"
 	ch := "987654321098765432"
-	d := utils.DiscordTrigger{
+	d := config.DiscordTrigger{
 		Discord_Auth:    &auth,
 		Discord_Channel: &ch,
 	}
-	send(t, &d, clearMsg)
+	send(t, &triggers.Discord{DiscordTrigger: d}, clearMsg)
 
 	if gotAuth != auth {
 		t.Errorf("expected Authorization %q, got %q", auth, gotAuth)
@@ -817,7 +697,7 @@ func TestFireDiscordClear(t *testing.T) {
 
 // newTestDispatcher writes cfg to a temp file and returns a Dispatcher reading
 // it through a ConfigStore, the same way main wires them.
-func newTestDispatcher(t *testing.T, cfg *utils.Config) *utils.Dispatcher {
+func newTestDispatcher(t *testing.T, cfg *config.Config) *triggers.Dispatcher {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yml")
 	data, err := yaml.Marshal(cfg)
@@ -827,11 +707,11 @@ func newTestDispatcher(t *testing.T, cfg *utils.Config) *utils.Dispatcher {
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
-	store := utils.NewConfigStore(path)
+	store := config.NewConfigStore(path)
 	if err := store.LoadFromFile(); err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	return utils.NewDispatcher(store)
+	return triggers.NewDispatcher(store)
 }
 
 // webhookServer counts hits; when fail is set it answers 500.
@@ -868,11 +748,11 @@ func expectNoHit(t *testing.T, hits chan struct{}, what string) {
 	}
 }
 
-func backoffConfig(url, backoff string) *utils.Config {
-	return &utils.Config{
-		Triggers: utils.Trigger{
+func backoffConfig(url, backoff string) *config.Config {
+	return &config.Config{
+		Triggers: config.Trigger{
 			Backoff_Period: &backoff,
-			Webhook:        utils.WebhookTrigger{Webhook_url: &url},
+			Webhook:        config.WebhookTrigger{Webhook_url: &url},
 		},
 	}
 }
@@ -881,7 +761,7 @@ func TestFireWithBackoff(t *testing.T) {
 	url, hits := webhookServer(t, nil)
 	d := newTestDispatcher(t, backoffConfig(url, "50ms"))
 	ctx := context.Background()
-	msg := alert([]utils.ServiceData{{ServiceName: "svc", ServiceHTTPResponse: "200"}})
+	msg := alert([]types.ServiceData{{ServiceName: "svc", ServiceHTTPResponse: "200"}})
 
 	if err := d.Send(ctx, msg); err != nil {
 		t.Fatalf("first Send() returned error: %v", err)
@@ -913,11 +793,11 @@ func TestBackoffOnlyAppliesToAlerts(t *testing.T) {
 	}
 	expectHit(t, hits, "alert")
 
-	for _, m := range []utils.Message{
+	for _, m := range []triggers.Message{
 		clearMsg,
-		{Kind: utils.KindInfo, Body: "restored"},
-		{Kind: utils.KindOffline},
-		{Kind: utils.KindReconnected},
+		{Kind: triggers.KindInfo, Body: "restored"},
+		{Kind: triggers.KindOffline},
+		{Kind: triggers.KindReconnected},
 	} {
 		if err := d.Send(ctx, m); err != nil {
 			t.Fatalf("%s Send() inside alert backoff returned error: %v", m.Kind, err)

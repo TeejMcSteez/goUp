@@ -1,10 +1,6 @@
-package utils
+package config
 
-import (
-	"context"
-	"sync"
-	"time"
-)
+import "fmt"
 
 const GB = 1 * 1e9
 
@@ -42,37 +38,11 @@ type ConfigData struct {
 	Backoff_Period string             `json:"backoff_period"`
 }
 
-type Kind string
-
-const (
-	KindAlert       Kind = "alert"
-	KindClear       Kind = "clear"
-	KindOffline     Kind = "offline"
-	KindReconnected Kind = "reconnected"
-	KindInfo        Kind = "info" // arbitrary
-)
-
-type Message struct {
-	Kind     Kind
-	Title    string
-	Body     string
-	Services []ServiceData
-}
-
-// Backoff is embedded in every notifier. Backoff_Period is the configured
-// value; backoffDuration is derived from it in SetupTrigger.
+// Backoff is embedded in every trigger config. Backoff_Period is the
+// configured value; the triggers package resolves it to a duration (falling
+// back to Trigger.Backoff_Period) when it builds notifiers.
 type Backoff struct {
-	Backoff_Period  *string `yaml:"backoff"`
-	backoffDuration time.Duration
-}
-
-func (b *Backoff) BackoffDuration() time.Duration { return b.backoffDuration }
-
-type Notifier interface {
-	Name() string
-	IsConfigured() bool
-	BackoffDuration() time.Duration
-	Send(ctx context.Context, m Message) error
+	Backoff_Period *string `yaml:"backoff"`
 }
 
 // Endpoints and data for triggers
@@ -86,10 +56,6 @@ type Trigger struct {
 	HA             HATrigger       `yaml:"home_assistant"`
 	Discord        DiscordTrigger  `yaml:"discord"`
 	Backoff_Period *string         `yaml:"backoff"`
-
-	// fallback backoff for notifiers without their own; lastFired lives in Dispatcher
-	backoffDuration time.Duration
-	notifiers       []Notifier
 }
 
 type MQTTTrigger struct {
@@ -179,87 +145,18 @@ func (s Service) IsActive() bool {
 	return s.Active == nil || *s.Active
 }
 
-// Service data from GetServiceData
-type ServiceData struct {
-	ServiceURL          string    `json:"url"`
-	ServiceName         string    `json:"name"`
-	ServiceDescription  string    `json:"description"`
-	ServiceHTTPResponse string    `json:"response"`
-	ServiceAPIResponse  string    `json:"data"`
-	ServiceResponseTime int64     `json:"response_time"`
-	Timestamp           time.Time `json:"timestamp"`
-	Error               bool      `json:"error"`
-	Active              bool      `json:"active"`
-	SkipInsecure        bool      `json:"skip_insecure"`
-}
-
-type ServiceResponse struct {
-	AllServices  []ServiceData `json:"services"`
-	DownServices []ServiceData `json:"downed_services"`
-	TlsData      []TlsStatus   `json:"tls_status"`
-}
-
-type ServiceResponseTime struct {
-	Svc          ServiceData `json:"service_data"`
-	ResponseTime string      `json:"response_time"`
-}
-
-// Shared paramters used in scheduler
-type ScheduleParameters struct {
-	Span     *int
-	Interval *string
-	Mux      *sync.RWMutex
-}
-
 // Schedule state persisted to config
 type ScheduleState struct {
 	Span     int    `yaml:"span" json:"timespan"`
 	Interval string `yaml:"interval" json:"interval"`
 }
 
-// Average data for frontend graph
-type AverageData struct {
-	Name    string  `json:"name"`
-	Average float64 `json:"average"`
+// NoConfigError reports a missing or incomplete configuration value.
+type NoConfigError struct {
+	Field  string
+	Reason string
 }
 
-type DatabaseSizePayload struct {
-	Size int64 `json:"size_string"`
+func (e *NoConfigError) Error() string {
+	return fmt.Sprintf("failed to check data for field '%s': %s", e.Field, e.Reason)
 }
-
-type TlsStatus struct {
-	ServiceName  string    `json:"service_name"`
-	Fingerprint  string    `json:"fingerprint"`
-	Not_after    time.Time `json:"not_after"`
-	Subject      string    `json:"subject"`
-	Issuer       string    `json:"issuer"`
-	Is_expired   bool      `json:"is_expired"`
-	Chain        string    `json:"chain"`
-	First_seen   time.Time `json:"first_seen"`
-	Last_checked time.Time `json:"last_checked"`
-}
-
-type CertJSON struct {
-	Subject  string    `json:"subject"`
-	Issuer   string    `json:"issuer"`
-	NotAfter time.Time `json:"not_after"`
-	IsCA     bool      `json:"is_ca"`
-}
-
-type ResponseTimePayload struct {
-	Typ   byte
-	Names []string
-	Ts    []uint32
-	Cols  [][]uint32
-	// sequence is currently unused
-	// Keeping to allow for more effecient/smart
-	// indexing on payloads
-	Seq     uint32
-	MaxRows int
-}
-
-const (
-	FrameSnapshot byte = 0
-	FrameAppend   byte = 1
-	headerSize         = 12
-)

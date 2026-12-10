@@ -5,6 +5,11 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"goUp/config"
+	"goUp/monitor"
+	"goUp/store"
+	"goUp/triggers"
+	"goUp/types"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +21,6 @@ import (
 	"time"
 
 	"goUp/server"
-	"goUp/utils"
 	scheduler "goUp/workers"
 
 	"gopkg.in/yaml.v3"
@@ -25,7 +29,7 @@ import (
 // newTestStore returns a ConfigStore seeded with cfg, backed by a yaml file in
 // t.TempDir() (removed automatically). It goes through LoadFromFile so the
 // store is built exactly like production, with ConfigPath pointing at the file.
-func newTestStore(t *testing.T, cfg *utils.Config) *utils.ConfigStore {
+func newTestStore(t *testing.T, cfg *config.Config) *config.ConfigStore {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yml")
 	data, err := yaml.Marshal(cfg)
@@ -35,33 +39,33 @@ func newTestStore(t *testing.T, cfg *utils.Config) *utils.ConfigStore {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatalf("Failed to write test config: %v", err)
 	}
-	store := utils.NewConfigStore(path)
-	if err := store.LoadFromFile(); err != nil {
+	cfgStore := config.NewConfigStore(path)
+	if err := cfgStore.LoadFromFile(); err != nil {
 		t.Fatalf("Failed to load test config store: %v", err)
 	}
-	return store
+	return cfgStore
 }
 
 func setupTestEnv(t *testing.T) (*sql.DB, *scheduler.Scheduler, *server.Server, func()) {
 	t.Helper()
 	dbPath := "./test_server.db"
-	store := newTestStore(t, &utils.Config{
+	cfgStore := newTestStore(t, &config.Config{
 		Database_Location: &dbPath,
-		Schedule:          &utils.ScheduleState{Span: 60, Interval: "seconds"},
-		Services: map[string]utils.Service{
+		Schedule:          &config.ScheduleState{Span: 60, Interval: "seconds"},
+		Services: map[string]config.Service{
 			"test_service": {Name: "test_service", URL: "http://example.com"},
 		},
 	})
 
-	db, err := utils.InitDB(store.Get())
+	db, err := store.InitDB(cfgStore.Get())
 	if err != nil {
 		t.Fatalf("Failed to init test DB: %v", err)
 	}
 
 	hub := server.NewHub()
 	go hub.Run()
-	scd := scheduler.NewScheduler(t.Context(), db, utils.NewDispatcher(store), store, hub, utils.NewScanner(), "1.1.1.1:53")
-	srv := server.NewServer(db, scd, true, server.GoupHandler{}, hub, store)
+	scd := scheduler.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, hub, monitor.NewScanner(), "1.1.1.1:53")
+	srv := server.NewServer(db, scd, true, server.GoupHandler{}, hub, cfgStore)
 
 	cleanup := func() {
 		scd.Stop()
@@ -93,7 +97,7 @@ func TestApiHandler_ReturnsJSON(t *testing.T) {
 		t.Errorf("Expected Content-Type application/json, got %s", ct)
 	}
 
-	var data []utils.ServiceData
+	var data []types.ServiceData
 	if err := json.NewDecoder(res.Body).Decode(&data); err != nil {
 		t.Errorf("Failed to decode response body as JSON: %v", err)
 	}
@@ -113,7 +117,7 @@ func TestScheduleApiGet_ReturnsState(t *testing.T) {
 		t.Errorf("Expected status 200, got %d", res.StatusCode)
 	}
 
-	var state utils.ScheduleState
+	var state config.ScheduleState
 	if err := json.NewDecoder(res.Body).Decode(&state); err != nil {
 		t.Errorf("Failed to decode schedule state: %v", err)
 	}
@@ -243,7 +247,7 @@ func TestUptimeAPIGet_ReturnsJSON(t *testing.T) {
 		t.Errorf("Expected status 200, got %d", res.StatusCode)
 	}
 
-	var data []utils.AverageData
+	var data []types.AverageData
 	if err := json.NewDecoder(res.Body).Decode(&data); err != nil {
 		t.Errorf("Failed to decode uptime response: %v", err)
 	}
@@ -254,7 +258,7 @@ func TestGetErrorData_ReturnsJSON(t *testing.T) {
 	defer cleanup()
 
 	// Insert an error record
-	_ = utils.InsertData(db, utils.ServiceData{
+	_ = store.InsertData(db, types.ServiceData{
 		ServiceName:         "test_service",
 		ServiceHTTPResponse: "500",
 		Error:               true,
@@ -270,7 +274,7 @@ func TestGetErrorData_ReturnsJSON(t *testing.T) {
 		t.Errorf("Expected status 200, got %d", res.StatusCode)
 	}
 
-	var data []utils.ServiceData
+	var data []types.ServiceData
 	if err := json.NewDecoder(res.Body).Decode(&data); err != nil {
 		t.Errorf("Failed to decode error data response: %v", err)
 	}
@@ -309,7 +313,7 @@ func TestGetDatabaseSize_ReturnsSize(t *testing.T) {
 		t.Errorf("Expected status 200, got %d", res.StatusCode)
 	}
 
-	var payload utils.DatabaseSizePayload
+	var payload types.DatabaseSizePayload
 	if err := json.NewDecoder(res.Body).Decode(&payload); err != nil {
 		t.Errorf("Failed to decode database size response: %v", err)
 	}
@@ -322,7 +326,7 @@ func TestClearDatabase_ReturnsOK(t *testing.T) {
 	db, _, srv, cleanup := setupTestEnv(t)
 	defer cleanup()
 
-	_ = utils.InsertData(db, utils.ServiceData{
+	_ = store.InsertData(db, types.ServiceData{
 		ServiceName:         "test_service",
 		ServiceHTTPResponse: "200",
 	})
@@ -360,7 +364,7 @@ func TestReadConfigData_ReturnsConfig(t *testing.T) {
 		t.Errorf("Expected status 200, got %d", res.StatusCode)
 	}
 
-	var data utils.ConfigData
+	var data config.ConfigData
 	if err := json.NewDecoder(res.Body).Decode(&data); err != nil {
 		t.Errorf("Failed to decode config data response: %v", err)
 	}
@@ -383,23 +387,23 @@ func TestNewServer_NotNil(t *testing.T) {
 func setupTestEnvWithConfig(t *testing.T) (*sql.DB, *scheduler.Scheduler, *server.Server, func()) {
 	t.Helper()
 	dbPath := "./test_server_cfg.db"
-	store := newTestStore(t, &utils.Config{
+	cfgStore := newTestStore(t, &config.Config{
 		Database_Location: &dbPath,
-		Schedule:          &utils.ScheduleState{Span: 60, Interval: "seconds"},
-		Services: map[string]utils.Service{
+		Schedule:          &config.ScheduleState{Span: 60, Interval: "seconds"},
+		Services: map[string]config.Service{
 			"test_service": {Name: "test_service", URL: "http://example.com"},
 		},
 	})
 
-	db, err := utils.InitDB(store.Get())
+	db, err := store.InitDB(cfgStore.Get())
 	if err != nil {
 		t.Fatalf("Failed to init test DB: %v", err)
 	}
 
 	hub := server.NewHub()
 	go hub.Run()
-	scd := scheduler.NewScheduler(t.Context(), db, utils.NewDispatcher(store), store, hub, utils.NewScanner(), "1.1.1.1:53")
-	srv := server.NewServer(db, scd, true, server.GoupHandler{}, hub, store)
+	scd := scheduler.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, hub, monitor.NewScanner(), "1.1.1.1:53")
+	srv := server.NewServer(db, scd, true, server.GoupHandler{}, hub, cfgStore)
 
 	cleanup := func() {
 		scd.Stop()
@@ -421,14 +425,14 @@ func TestGetResponseTimes_ReturnsBinaryFrame(t *testing.T) {
 
 	t0 := time.Unix(1_700_000_000, 0)
 	t1 := t0.Add(time.Minute)
-	for _, sd := range []utils.ServiceData{
+	for _, sd := range []types.ServiceData{
 		{ServiceName: "beta", ServiceResponseTime: (340 * time.Millisecond).Nanoseconds(), Timestamp: t0},
 		{ServiceName: "alpha", ServiceResponseTime: (12500 * time.Microsecond).Nanoseconds(), Timestamp: t0},
 		{ServiceName: "alpha", ServiceResponseTime: (1500 * time.Millisecond).Nanoseconds(), Timestamp: t1},
 		// Exceeds the old uint32 nanosecond limit (~4.29s)
 		{ServiceName: "beta", ServiceResponseTime: (6 * time.Second).Nanoseconds(), Timestamp: t1.Add(time.Minute)},
 	} {
-		if err := utils.InsertData(db, sd); err != nil {
+		if err := store.InsertData(db, sd); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -502,11 +506,11 @@ func TestGetResponseTimes_AppendFrameNamesColumns(t *testing.T) {
 
 	t0 := time.Unix(1_700_000_000, 0)
 	t1 := t0.Add(time.Minute)
-	for _, sd := range []utils.ServiceData{
+	for _, sd := range []types.ServiceData{
 		{ServiceName: "alpha", ServiceResponseTime: (5 * time.Millisecond).Nanoseconds(), Timestamp: t0},
 		{ServiceName: "gamma", ServiceResponseTime: (7 * time.Millisecond).Nanoseconds(), Timestamp: t1},
 	} {
-		if err := utils.InsertData(db, sd); err != nil {
+		if err := store.InsertData(db, sd); err != nil {
 			t.Fatal(err)
 		}
 	}

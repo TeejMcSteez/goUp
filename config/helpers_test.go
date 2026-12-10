@@ -1,15 +1,15 @@
-package utils_test
+package config_test
 
 import (
-	"goUp/utils"
+	"goUp/config"
 	"os"
 	"testing"
 )
 
 // loadConfig reads path through a fresh ConfigStore, the same way main does.
-// Stand-in for the removed utils.LoadConfig.
-func loadConfig(path string) (*utils.Config, error) {
-	s := utils.NewConfigStore(path)
+// Stand-in for the removed config.LoadConfig.
+func loadConfig(path string) (*config.Config, error) {
+	s := config.NewConfigStore(path)
 	if err := s.LoadFromFile(); err != nil {
 		return nil, err
 	}
@@ -19,15 +19,15 @@ func loadConfig(path string) (*utils.Config, error) {
 // apply runs a conf.go mutator on conf in place, then persists the result to
 // conf.ConfigPath through a ConfigStore, the way handlers do via store.Update.
 // Lets tests keep the "mutate, then reload from disk and check" shape.
-func apply(conf *utils.Config, fn func(*utils.Config) (*utils.Config, error)) error {
+func apply(conf *config.Config, fn func(*config.Config) (*config.Config, error)) error {
 	if _, err := fn(conf); err != nil {
 		return err
 	}
-	s := utils.NewConfigStore(conf.ConfigPath)
+	s := config.NewConfigStore(conf.ConfigPath)
 	if err := s.LoadFromFile(); err != nil {
 		return err
 	}
-	return s.Update(func(c *utils.Config) error {
+	return s.Update(func(c *config.Config) error {
 		*c = *conf.Clone()
 		return nil
 	})

@@ -1,7 +1,8 @@
-package utils_test
+package store_test
 
 import (
-	"goUp/utils"
+	"goUp/store"
+	"goUp/types"
 	"os"
 	"strconv"
 	"testing"
@@ -9,10 +10,10 @@ import (
 )
 
 // Returns 500 new valid test items
-func getTestServiceData() []utils.ServiceData {
-	svcData := []utils.ServiceData{}
+func getTestServiceData() []types.ServiceData {
+	svcData := []types.ServiceData{}
 	for i := range 500 {
-		svcData = append(svcData, utils.ServiceData{
+		svcData = append(svcData, types.ServiceData{
 			ServiceName:         "example" + strconv.Itoa(i),
 			ServiceHTTPResponse: "200",
 			ServiceAPIResponse:  "",
@@ -46,31 +47,31 @@ services:
 		t.Fatalf("Failed to load configuration file: %v", err)
 	}
 
-	initialSize, err := utils.GetDatabaseSize(cfg)
+	initialSize, err := store.GetDatabaseSize(cfg)
 	if err != nil {
 		t.Fatalf("Failed to get initial database size: %v", err)
 	}
 
-	db, err := utils.InitDB(cfg)
+	db, err := store.InitDB(cfg)
 	if err != nil {
 		t.Fatalf("Failure to initialize database: %v", err)
 	}
 
 	testData := getTestServiceData()
 	for i := range len(testData) {
-		if err := utils.InsertData(db, testData[i]); err != nil {
+		if err := store.InsertData(db, testData[i]); err != nil {
 			t.Fatalf("Failed to insert test data into the database")
 		}
 	}
 
-	newSize, err := utils.GetDatabaseSize(cfg)
+	newSize, err := store.GetDatabaseSize(cfg)
 	if err != nil {
 		t.Errorf("failed to get database size: %v", err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatalf("Failed to shutdown the database %v: ", err)
 	}
-	if err := utils.CleanupDbFiles(cfg); err != nil {
+	if err := store.CleanupDbFiles(cfg); err != nil {
 		t.Fatalf("Error cleaning up the database: %v", err)
 	}
 	if newSize <= initialSize {
@@ -95,7 +96,7 @@ func TestGetFilestampSize(t *testing.T) {
 		t.Fatalf("Failed to close temp file: %v", err)
 	}
 
-	stamp, err := utils.GetFileTimestamp(tmpFile.Name())
+	stamp, err := store.GetFileTimestamp(tmpFile.Name())
 	if err != nil {
 		t.Fatalf("GetFileStamp failed: %v", err)
 	}

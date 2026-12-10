@@ -1,4 +1,4 @@
-package utils
+package monitor
 
 import (
 	"crypto/sha256"
@@ -6,20 +6,12 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
+	"goUp/config"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 )
-
-func TestIsExpired(t *testing.T) {
-	if !isExpired(time.Now().Add(-time.Hour)) {
-		t.Error("Expected past time to be expired")
-	}
-	if isExpired(time.Now().Add(time.Hour)) {
-		t.Error("Expected future time to not be expired")
-	}
-}
 
 func TestChainExpiryNilState(t *testing.T) {
 	soonest, cert, ok := chainExpiry(nil)
@@ -133,7 +125,7 @@ func TestFetchOneHandlesRequestErrorWithoutRetries(t *testing.T) {
 	url := server.URL
 	server.Close() // requests to url now fail immediately with no response
 
-	svc := Service{Name: "unreachable-service", URL: url}
+	svc := config.Service{Name: "unreachable-service", URL: url}
 
 	sd, status := NewScanner().fetchOne(svc)
 
@@ -209,7 +201,7 @@ func TestCheckTlsPopulatesStatus(t *testing.T) {
 // A URL http.NewRequest rejects used to leave req nil and panic on
 // req.Header.Add; it must come back as a failed fetch instead.
 func TestFetchOneHandlesInvalidURL(t *testing.T) {
-	sd, _ := NewScanner().fetchOne(Service{Name: "bad-url", URL: "http://bad host/"})
+	sd, _ := NewScanner().fetchOne(config.Service{Name: "bad-url", URL: "http://bad host/"})
 	if sd.ServiceHTTPResponse == "" {
 		t.Error("Expected ServiceHTTPResponse to contain the request error")
 	}

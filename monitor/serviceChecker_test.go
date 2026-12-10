@@ -1,15 +1,18 @@
-package utils_test
+package monitor_test
 
 import (
 	"database/sql"
-	"goUp/utils"
+	"goUp/config"
+	"goUp/monitor"
+	"goUp/store"
+	"goUp/types"
 	"testing"
 	"time"
 )
 
 func TestServiceCheck(t *testing.T) {
-	cfg := &utils.Config{
-		Services: map[string]utils.Service{
+	cfg := &config.Config{
+		Services: map[string]config.Service{
 			"test1": {
 				Name:            "test1",
 				URL:             "http://test1.com",
@@ -23,11 +26,11 @@ func TestServiceCheck(t *testing.T) {
 		},
 	}
 
-	sd := []utils.ServiceData{
+	sd := []types.ServiceData{
 		{ServiceName: "test1", ServiceHTTPResponse: "200", ServiceAPIResponse: "", ServiceResponseTime: 0},
 		{ServiceName: "test2", ServiceHTTPResponse: "303", ServiceAPIResponse: "", ServiceResponseTime: 0},
 	}
-	res, err := utils.Check(cfg, sd)
+	res, err := monitor.Check(cfg, sd)
 
 	if err != nil {
 		t.Errorf("Error checking data: %v", err)
@@ -42,7 +45,7 @@ func TestUptimeRounding(t *testing.T) {
 	db, cfg, cleanup := setupTestDBConfig(t)
 	defer cleanup()
 
-	cfg.Services = map[string]utils.Service{
+	cfg.Services = map[string]config.Service{
 		"roundService": {
 			Name:            "roundService",
 			URL:             "http://test.com",
@@ -51,19 +54,19 @@ func TestUptimeRounding(t *testing.T) {
 	}
 
 	// 1 down out of 3 = 0.3333... should round to 0.33
-	testData := []utils.ServiceData{
+	testData := []types.ServiceData{
 		{ServiceName: "roundService", ServiceHTTPResponse: "200"},
 		{ServiceName: "roundService", ServiceHTTPResponse: "200"},
 		{ServiceName: "roundService", ServiceHTTPResponse: "503"},
 	}
 
 	for _, sd := range testData {
-		if err := utils.InsertData(db, sd); err != nil {
+		if err := store.InsertData(db, sd); err != nil {
 			t.Fatalf("Failed to insert data: %v", err)
 		}
 	}
 
-	avg, err := utils.GetUptimeAverage(db, cfg, "roundService")
+	avg, err := monitor.GetUptimeAverage(db, cfg, "roundService")
 	if err != nil {
 		t.Fatalf("Error getting uptime average: %v", err)
 	}
@@ -78,7 +81,7 @@ func TestUptimeCalculation(t *testing.T) {
 	db, cfg, cleanup := setupTestDBConfig(t)
 	defer cleanup()
 
-	cfg.Services = map[string]utils.Service{
+	cfg.Services = map[string]config.Service{
 		"testService": {
 			Name:            "testService",
 			URL:             "http://test.com",
@@ -86,7 +89,7 @@ func TestUptimeCalculation(t *testing.T) {
 		},
 	}
 
-	testData := []utils.ServiceData{
+	testData := []types.ServiceData{
 		{ServiceName: "testService", ServiceHTTPResponse: "200"},
 		{ServiceName: "testService", ServiceHTTPResponse: "200"},
 		{ServiceName: "testService", ServiceHTTPResponse: "503"}, // down
@@ -94,13 +97,13 @@ func TestUptimeCalculation(t *testing.T) {
 	}
 
 	for _, sd := range testData {
-		err := utils.InsertData(db, sd)
+		err := store.InsertData(db, sd)
 		if err != nil {
 			t.Fatalf("Failed to insert data: %v", err)
 		}
 	}
 
-	avg, err := utils.GetUptimeAverage(db, cfg, "testService")
+	avg, err := monitor.GetUptimeAverage(db, cfg, "testService")
 	if err != nil {
 		t.Fatalf("Error getting uptime average: %v", err)
 	}
@@ -112,26 +115,26 @@ func TestUptimeCalculation(t *testing.T) {
 }
 
 func TestGetPastUptimeFunctions(t *testing.T) {
-	type uptimeFunc func(*sql.DB, *utils.Config, string) (*float64, error)
+	type uptimeFunc func(*sql.DB, *config.Config, string) (*float64, error)
 
 	cases := []struct {
 		name   string
 		fn     uptimeFunc
 		window time.Duration
 	}{
-		{"GetPastHourUptime", utils.GetPastHourUptime, time.Hour},
-		{"GetPast12HourUptime", utils.GetPast12HourUptime, 12 * time.Hour},
-		{"GetPastDayUptime", utils.GetPastDayUptime, 24 * time.Hour},
-		{"GetPastWeekUptime", utils.GetPastWeekUptime, 168 * time.Hour},
-		{"GetPastMonthUptime", utils.GetPastMonthUptime, 730 * time.Hour},
-		{"GetPastYearUptime", utils.GetPastYearUptime, 8760 * time.Hour},
+		{"GetPastHourUptime", monitor.GetPastHourUptime, time.Hour},
+		{"GetPast12HourUptime", monitor.GetPast12HourUptime, 12 * time.Hour},
+		{"GetPastDayUptime", monitor.GetPastDayUptime, 24 * time.Hour},
+		{"GetPastWeekUptime", monitor.GetPastWeekUptime, 168 * time.Hour},
+		{"GetPastMonthUptime", monitor.GetPastMonthUptime, 730 * time.Hour},
+		{"GetPastYearUptime", monitor.GetPastYearUptime, 8760 * time.Hour},
 	}
 
-	setupService := func(t *testing.T, serviceName string) (*sql.DB, *utils.Config) {
+	setupService := func(t *testing.T, serviceName string) (*sql.DB, *config.Config) {
 		db, cfg, cleanup := setupTestDBConfig(t)
 		t.Cleanup(cleanup)
 
-		cfg.Services = map[string]utils.Service{
+		cfg.Services = map[string]config.Service{
 			serviceName: {
 				Name:            serviceName,
 				URL:             "http://test.com",
@@ -147,7 +150,7 @@ func TestGetPastUptimeFunctions(t *testing.T) {
 			db, cfg := setupService(t, serviceName)
 
 			now := time.Now()
-			testData := []utils.ServiceData{
+			testData := []types.ServiceData{
 				// Within the window: 1 down out of 3
 				{ServiceName: serviceName, ServiceHTTPResponse: "200", Timestamp: now.Add(-tc.window / 2)},
 				{ServiceName: serviceName, ServiceHTTPResponse: "200", Timestamp: now.Add(-tc.window / 4)},
@@ -157,7 +160,7 @@ func TestGetPastUptimeFunctions(t *testing.T) {
 			}
 
 			for _, sd := range testData {
-				if err := utils.InsertData(db, sd); err != nil {
+				if err := store.InsertData(db, sd); err != nil {
 					t.Fatalf("Failed to insert data: %v", err)
 				}
 			}
@@ -185,12 +188,12 @@ func TestGetPastUptimeFunctions(t *testing.T) {
 			db, cfg := setupService(t, serviceName)
 
 			now := time.Now()
-			sd := utils.ServiceData{
+			sd := types.ServiceData{
 				ServiceName:         serviceName,
 				ServiceHTTPResponse: "503",
 				Timestamp:           now.Add(-tc.window - time.Hour),
 			}
-			if err := utils.InsertData(db, sd); err != nil {
+			if err := store.InsertData(db, sd); err != nil {
 				t.Fatalf("Failed to insert data: %v", err)
 			}
 

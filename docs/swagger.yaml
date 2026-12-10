@@ -1,69 +1,31 @@
 basePath: /
 definitions:
-  server.BackoffPayload:
-    properties:
-      backoff_period:
-        type: string
-    type: object
-  server.DatabaseSizePayload:
-    properties:
-      db_max_size:
-        type: string
-    type: object
-  server.ServiceUpdatePayload:
-    properties:
-      old_name:
-        type: string
-      service:
-        $ref: '#/definitions/utils.Service'
-    type: object
-  server.SnapshotData:
-    properties:
-      from:
-        example: 1793620800
-        type: integer
-      to:
-        example: 1793621100
-        type: integer
-    type: object
-  utils.AverageData:
-    properties:
-      average:
-        type: number
-      name:
-        type: string
-    type: object
-  utils.ConfigData:
+  config.ConfigData:
     properties:
       backoff_period:
         type: string
       discord:
-        $ref: '#/definitions/utils.DiscordTrigger'
+        $ref: '#/definitions/config.DiscordTrigger'
       gotify:
-        $ref: '#/definitions/utils.GotifyTrigger'
+        $ref: '#/definitions/config.GotifyTrigger'
       ha:
-        $ref: '#/definitions/utils.HATrigger'
+        $ref: '#/definitions/config.HATrigger'
       mqtt:
-        $ref: '#/definitions/utils.MQTTTrigger'
+        $ref: '#/definitions/config.MQTTTrigger'
       services:
         additionalProperties:
-          $ref: '#/definitions/utils.Service'
+          $ref: '#/definitions/config.Service'
         type: object
       slack:
-        $ref: '#/definitions/utils.SlackTrigger'
+        $ref: '#/definitions/config.SlackTrigger'
       smtp:
-        $ref: '#/definitions/utils.SMTPTrigger'
+        $ref: '#/definitions/config.SMTPTrigger'
       telegram:
-        $ref: '#/definitions/utils.TelegramTrigger'
+        $ref: '#/definitions/config.TelegramTrigger'
       webhook:
-        $ref: '#/definitions/utils.WebhookTrigger'
+        $ref: '#/definitions/config.WebhookTrigger'
     type: object
-  utils.DatabaseSizePayload:
-    properties:
-      size_string:
-        type: integer
-    type: object
-  utils.DiscordTrigger:
+  config.DiscordTrigger:
     properties:
       backoff_Period:
         type: string
@@ -77,7 +39,7 @@ definitions:
           Just need to use a string array over string pointer to send message to all channels
         type: string
     type: object
-  utils.GotifyTrigger:
+  config.GotifyTrigger:
     properties:
       backoff_Period:
         type: string
@@ -92,7 +54,7 @@ definitions:
       gotify_Token:
         type: string
     type: object
-  utils.HATrigger:
+  config.HATrigger:
     properties:
       backoff_Period:
         type: string
@@ -101,7 +63,7 @@ definitions:
       ha_URL:
         type: string
     type: object
-  utils.MQTTTrigger:
+  config.MQTTTrigger:
     properties:
       backoff_Period:
         type: string
@@ -112,7 +74,7 @@ definitions:
       mqtt_username:
         type: string
     type: object
-  utils.SMTPTrigger:
+  config.SMTPTrigger:
     properties:
       app_Password:
         type: string
@@ -123,14 +85,14 @@ definitions:
       smtpserver:
         type: string
     type: object
-  utils.ScheduleState:
+  config.ScheduleState:
     properties:
       interval:
         type: string
       timespan:
         type: integer
     type: object
-  utils.Service:
+  config.Service:
     properties:
       API_KEY:
         type: string
@@ -156,7 +118,79 @@ definitions:
           type: string
         type: array
     type: object
-  utils.ServiceData:
+  config.SlackTrigger:
+    properties:
+      backoff_Period:
+        type: string
+      bot_Username:
+        type: string
+      slack_Channel:
+        type: string
+      slack_Token:
+        type: string
+    type: object
+  config.TelegramTrigger:
+    properties:
+      backoff_Period:
+        type: string
+      telegram_Channel_Id:
+        type: string
+      telegram_Token:
+        type: string
+    type: object
+  config.WebhookTrigger:
+    properties:
+      backoff_Period:
+        type: string
+      custom_message:
+        type: string
+      webhook_key_string:
+        description: |-
+          Can use any authorization header string
+          Ex: Basic <creds>/Digest username=<username>.../Bearer <token_string>
+        type: string
+      webhook_url:
+        type: string
+    type: object
+  server.BackoffPayload:
+    properties:
+      backoff_period:
+        type: string
+    type: object
+  server.DatabaseSizePayload:
+    properties:
+      db_max_size:
+        type: string
+    type: object
+  server.ServiceUpdatePayload:
+    properties:
+      old_name:
+        type: string
+      service:
+        $ref: '#/definitions/config.Service'
+    type: object
+  server.SnapshotData:
+    properties:
+      from:
+        example: 1793620800
+        type: integer
+      to:
+        example: 1793621100
+        type: integer
+    type: object
+  types.AverageData:
+    properties:
+      average:
+        type: number
+      name:
+        type: string
+    type: object
+  types.DatabaseSizePayload:
+    properties:
+      size_string:
+        type: integer
+    type: object
+  types.ServiceData:
     properties:
       active:
         type: boolean
@@ -179,42 +213,22 @@ definitions:
       url:
         type: string
     type: object
-  utils.ServiceResponse:
+  types.ServiceResponse:
     properties:
       downed_services:
         items:
-          $ref: '#/definitions/utils.ServiceData'
+          $ref: '#/definitions/types.ServiceData'
         type: array
       services:
         items:
-          $ref: '#/definitions/utils.ServiceData'
+          $ref: '#/definitions/types.ServiceData'
         type: array
       tls_status:
         items:
-          $ref: '#/definitions/utils.TlsStatus'
+          $ref: '#/definitions/types.TlsStatus'
         type: array
     type: object
-  utils.SlackTrigger:
-    properties:
-      backoff_Period:
-        type: string
-      bot_Username:
-        type: string
-      slack_Channel:
-        type: string
-      slack_Token:
-        type: string
-    type: object
-  utils.TelegramTrigger:
-    properties:
-      backoff_Period:
-        type: string
-      telegram_Channel_Id:
-        type: string
-      telegram_Token:
-        type: string
-    type: object
-  utils.TlsStatus:
+  types.TlsStatus:
     properties:
       chain:
         type: string
@@ -235,20 +249,6 @@ definitions:
       subject:
         type: string
     type: object
-  utils.WebhookTrigger:
-    properties:
-      backoff_Period:
-        type: string
-      custom_message:
-        type: string
-      webhook_key_string:
-        description: |-
-          Can use any authorization header string
-          Ex: Basic <creds>/Digest username=<username>.../Bearer <token_string>
-        type: string
-      webhook_url:
-        type: string
-    type: object
 host: localhost:8101
 info:
   contact: {}
@@ -266,7 +266,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/utils.ServiceData'
+              $ref: '#/definitions/types.ServiceData'
             type: array
         "500":
           description: internal server error
@@ -283,7 +283,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/utils.ConfigData'
+            $ref: '#/definitions/config.ConfigData'
         "500":
           description: internal server error
           schema:
@@ -364,7 +364,7 @@ paths:
         name: discord
         required: true
         schema:
-          $ref: '#/definitions/utils.DiscordTrigger'
+          $ref: '#/definitions/config.DiscordTrigger'
       produces:
       - application/json
       responses:
@@ -412,7 +412,7 @@ paths:
         name: gotify
         required: true
         schema:
-          $ref: '#/definitions/utils.GotifyTrigger'
+          $ref: '#/definitions/config.GotifyTrigger'
       produces:
       - application/json
       responses:
@@ -460,7 +460,7 @@ paths:
         name: ha
         required: true
         schema:
-          $ref: '#/definitions/utils.HATrigger'
+          $ref: '#/definitions/config.HATrigger'
       produces:
       - application/json
       responses:
@@ -508,7 +508,7 @@ paths:
         name: mqtt
         required: true
         schema:
-          $ref: '#/definitions/utils.MQTTTrigger'
+          $ref: '#/definitions/config.MQTTTrigger'
       produces:
       - application/json
       responses:
@@ -539,7 +539,7 @@ paths:
         name: service
         required: true
         schema:
-          $ref: '#/definitions/utils.Service'
+          $ref: '#/definitions/config.Service'
       produces:
       - application/json
       responses:
@@ -569,7 +569,7 @@ paths:
         name: service
         required: true
         schema:
-          $ref: '#/definitions/utils.Service'
+          $ref: '#/definitions/config.Service'
       produces:
       - application/json
       responses:
@@ -638,7 +638,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/utils.Service'
+            $ref: '#/definitions/config.Service'
         "400":
           description: bad request
           schema:
@@ -659,7 +659,7 @@ paths:
         name: service
         required: true
         schema:
-          $ref: '#/definitions/utils.Service'
+          $ref: '#/definitions/config.Service'
       produces:
       - application/json
       responses:
@@ -753,7 +753,7 @@ paths:
         name: slack
         required: true
         schema:
-          $ref: '#/definitions/utils.SlackTrigger'
+          $ref: '#/definitions/config.SlackTrigger'
       produces:
       - application/json
       responses:
@@ -801,7 +801,7 @@ paths:
         name: smtp
         required: true
         schema:
-          $ref: '#/definitions/utils.SMTPTrigger'
+          $ref: '#/definitions/config.SMTPTrigger'
       produces:
       - application/json
       responses:
@@ -849,7 +849,7 @@ paths:
         name: telegram
         required: true
         schema:
-          $ref: '#/definitions/utils.TelegramTrigger'
+          $ref: '#/definitions/config.TelegramTrigger'
       produces:
       - application/json
       responses:
@@ -897,7 +897,7 @@ paths:
         name: webhook
         required: true
         schema:
-          $ref: '#/definitions/utils.WebhookTrigger'
+          $ref: '#/definitions/config.WebhookTrigger'
       produces:
       - application/json
       responses:
@@ -1011,7 +1011,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/utils.DatabaseSizePayload'
+            $ref: '#/definitions/types.DatabaseSizePayload'
         "405":
           description: method not allowed
           schema:
@@ -1041,7 +1041,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/utils.ServiceData'
+              $ref: '#/definitions/types.ServiceData'
             type: array
         "500":
           description: internal server error
@@ -1142,7 +1142,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/utils.ScheduleState'
+            $ref: '#/definitions/config.ScheduleState'
         "500":
           description: internal server error
           schema:
@@ -1159,7 +1159,7 @@ paths:
         name: schedule
         required: true
         schema:
-          $ref: '#/definitions/utils.ScheduleState'
+          $ref: '#/definitions/config.ScheduleState'
       produces:
       - application/json
       responses:
@@ -1189,7 +1189,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/utils.ServiceResponse'
+            $ref: '#/definitions/types.ServiceResponse'
         "500":
           description: internal server error
           schema:
@@ -1208,7 +1208,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/utils.TlsStatus'
+              $ref: '#/definitions/types.TlsStatus'
             type: array
         "500":
           description: internal server error
@@ -1226,7 +1226,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/utils.AverageData'
+              $ref: '#/definitions/types.AverageData'
             type: array
         "500":
           description: internal server error
@@ -1238,16 +1238,16 @@ paths:
   /ws:
     get:
       description: |-
-        Upgrades the HTTP connection to a websocket. Not a REST call — no request/response body. Once connected, the server pushes a utils.ServiceResponse JSON message on every scheduler fetch cycle.
+        Upgrades the HTTP connection to a websocket. Not a REST call — no request/response body. Once connected, the server pushes a types.ServiceResponse JSON message on every scheduler fetch cycle.
         The first message after connecting is the same payload, read from the DB.
         The client may also send JSON requests `{"id":N,"type":"live"|"errors"|"uptime"|"rt", "errParams"|"uptimeParams"|"rtParams":{...}}`.
         live/errors/uptime reply with JSON `{"id":N,"type":...,"data":...}` (or `"error"` on failure); rt replies with a binary message: u32 LE id followed by an encodeFrame frame.
       responses:
         "101":
           description: Switching Protocols; subsequent messages pushed to the client
-            are utils.ServiceResponse JSON
+            are types.ServiceResponse JSON
           schema:
-            $ref: '#/definitions/utils.ServiceResponse'
+            $ref: '#/definitions/types.ServiceResponse'
         "500":
           description: internal server error
           schema:

@@ -11,7 +11,11 @@ package main
 import (
 	"context"
 	"flag"
+	"goUp/config"
+	"goUp/monitor"
 	"goUp/server"
+	"goUp/store"
+	"goUp/triggers"
 	"goUp/utils"
 	"goUp/workers"
 	"log"
@@ -33,23 +37,23 @@ func main() {
 		log.Print("Build Version: " + utils.Version)
 		return
 	}
-	cfgStore := utils.NewConfigStore(*configPath)
+	cfgStore := config.NewConfigStore(*configPath)
 	err := cfgStore.LoadFromFile()
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
 	}
-	db, err := utils.InitDB(cfgStore.Get())
+	db, err := store.InitDB(cfgStore.Get())
 	if err != nil {
 		log.Print("Error initializing database")
 		panic(err)
 	}
 	if *backup {
-		if _, err := utils.CreateDatabaseBackup(db); err != nil {
+		if _, err := store.CreateDatabaseBackup(db); err != nil {
 			log.Fatalf("failed to create database backup: %v", err)
 		}
 		return
 	}
-	dis := utils.NewDispatcher(cfgStore)
+	dis := triggers.NewDispatcher(cfgStore)
 	// listening for SIGINT (Ctrl+C) and SIGTERM
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -59,17 +63,17 @@ func main() {
 	// NewScheduler subscribes itself to schedule changes. The scanner reads
 	// endpoints from each cycle's config snapshot, so service changes need
 	// no subscriber.
-	sch := workers.NewScheduler(ctx, db, dis, cfgStore, hub, utils.NewScanner(), *endpoint)
+	sch := workers.NewScheduler(ctx, db, dis, cfgStore, hub, monitor.NewScanner(), *endpoint)
 	// notify websocket client configuration has been updated
-	cfgStore.Subscribe(func(_, new *utils.Config) {
+	cfgStore.Subscribe(func(_, new *config.Config) {
 		hub.Broadcast([]byte(`{"message": "configuration updated"}`))
 	})
 	// move renamed / drop removed services in the database on configuration change
-	cfgStore.Subscribe(func(old, new *utils.Config) {
-		utils.DbSyncServices(db, old, new)
+	cfgStore.Subscribe(func(old, new *config.Config) {
+		store.DbSyncServices(db, old, new)
 	})
 	defer sch.Stop()
-	if garabgeCollectErr := utils.DbGarbageCollect(db, cfgStore.Get()); garabgeCollectErr != nil {
+	if garabgeCollectErr := store.DbGarbageCollect(db, cfgStore.Get()); garabgeCollectErr != nil {
 		log.Printf("Startup GC failed: %v", garabgeCollectErr)
 	}
 	go workers.StartHotReloader(ctx, cfgStore)
@@ -101,7 +105,7 @@ func main() {
 	}
 	cfg := cfgStore.Get()
 	if (cfg.Persist_db != nil && !*cfg.Persist_db) || cfg.Persist_db == nil {
-		if err := utils.CleanupDbFiles(cfg); err != nil {
+		if err := store.CleanupDbFiles(cfg); err != nil {
 			log.Printf("Error occured cleaning up the database: %v", err)
 		}
 	} else {

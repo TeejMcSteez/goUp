@@ -1,8 +1,9 @@
-package utils_test
+package monitor_test
 
 import (
 	"errors"
-	"goUp/utils"
+	"goUp/config"
+	"goUp/monitor"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -10,11 +11,11 @@ import (
 )
 
 func TestEndpointsFollowConfig(t *testing.T) {
-	cfg := &utils.Config{Services: map[string]utils.Service{
+	cfg := &config.Config{Services: map[string]config.Service{
 		"service3": {URL: "https://www.apple.com"},
 		"service2": {URL: "https://example.com"},
 	}}
-	eps, err := utils.Endpoints(cfg)
+	eps, err := monitor.Endpoints(cfg)
 	if err != nil {
 		t.Fatalf("Endpoints() failed: %v", err)
 	}
@@ -24,11 +25,11 @@ func TestEndpointsFollowConfig(t *testing.T) {
 	}
 
 	// A new snapshot fully replaces the list: no cached state carries over
-	cfg = &utils.Config{Services: map[string]utils.Service{
+	cfg = &config.Config{Services: map[string]config.Service{
 		"service2": {URL: "https://example.com"},
 		"service4": {URL: "https://www.google.com"},
 	}}
-	eps, err = utils.Endpoints(cfg)
+	eps, err = monitor.Endpoints(cfg)
 	if err != nil {
 		t.Fatalf("Endpoints() failed: %v", err)
 	}
@@ -41,10 +42,10 @@ func TestEndpointsFollowConfig(t *testing.T) {
 // an unchanged URL (e.g. toggling Active) shows up in the endpoint list.
 func TestEndpointsReflectFieldChanges(t *testing.T) {
 	inactive := false
-	cfg := &utils.Config{Services: map[string]utils.Service{
+	cfg := &config.Config{Services: map[string]config.Service{
 		"service1": {URL: "https://example.com", Active: &inactive},
 	}}
-	eps, err := utils.Endpoints(cfg)
+	eps, err := monitor.Endpoints(cfg)
 	if err != nil {
 		t.Fatalf("Endpoints() failed: %v", err)
 	}
@@ -54,14 +55,14 @@ func TestEndpointsReflectFieldChanges(t *testing.T) {
 }
 
 func TestEndpointsErrors(t *testing.T) {
-	if _, err := utils.Endpoints(nil); err == nil {
+	if _, err := monitor.Endpoints(nil); err == nil {
 		t.Error("Expected error for nil config")
 	}
-	var noSvc *utils.NoServiceEndpointsError
-	if _, err := utils.Endpoints(&utils.Config{}); !errors.As(err, &noSvc) {
+	var noSvc *monitor.NoServiceEndpointsError
+	if _, err := monitor.Endpoints(&config.Config{}); !errors.As(err, &noSvc) {
 		t.Errorf("Expected NoServiceEndpointsError for nil Services, got %v", err)
 	}
-	eps, err := utils.Endpoints(&utils.Config{Services: map[string]utils.Service{}})
+	eps, err := monitor.Endpoints(&config.Config{Services: map[string]config.Service{}})
 	if err != nil || len(eps) != 0 {
 		t.Errorf("Expected empty list and no error for empty Services, got %v, %v", eps, err)
 	}
@@ -77,11 +78,11 @@ func TestGetServiceDataSkipsInactive(t *testing.T) {
 	defer server.Close()
 
 	inactive := false
-	cfg := &utils.Config{Services: map[string]utils.Service{
+	cfg := &config.Config{Services: map[string]config.Service{
 		"on":  {URL: server.URL},
 		"off": {URL: server.URL + "/off", Active: &inactive},
 	}}
-	svcResponse, err := utils.NewScanner().GetServiceData(cfg)
+	svcResponse, err := monitor.NewScanner().GetServiceData(cfg)
 	if err != nil {
 		t.Fatalf("GetServiceData returned an error: %v", err)
 	}
@@ -114,17 +115,17 @@ func TestGetServiceData(t *testing.T) {
 	apiKey := "test-key"
 	apiURL := server.URL + "/api"
 
-	services := []utils.Service{
+	services := []config.Service{
 		{Name: "test-service", URL: server.URL, API_URL: &apiURL, API_KEY: &apiKey},
 	}
 
-	cfg := &utils.Config{
-		Services: map[string]utils.Service{
+	cfg := &config.Config{
+		Services: map[string]config.Service{
 			"test-service": services[0],
 		},
 	}
 
-	svcResponse, err := utils.NewScanner().GetServiceData(cfg)
+	svcResponse, err := monitor.NewScanner().GetServiceData(cfg)
 	if err != nil {
 		t.Fatalf("GetServiceData returned an error: %v", err)
 	}
@@ -162,17 +163,17 @@ func TestGetServiceDataRetry(t *testing.T) {
 	defer server.Close()
 
 	retryNum := maxRetries
-	services := []utils.Service{
+	services := []config.Service{
 		{Name: "retry-service", URL: server.URL, Retry_Requests: &retryNum},
 	}
 
-	cfg := &utils.Config{
-		Services: map[string]utils.Service{
+	cfg := &config.Config{
+		Services: map[string]config.Service{
 			"retry-service": services[0],
 		},
 	}
 
-	svcResponse, err := utils.NewScanner().GetServiceData(cfg)
+	svcResponse, err := monitor.NewScanner().GetServiceData(cfg)
 	if err != nil {
 		t.Fatalf("GetServiceData returned an error: %v", err)
 	}
@@ -196,10 +197,10 @@ func TestGetServiceDataValidResponses(t *testing.T) {
 	defer server.Close()
 
 	validResponses := []string{"200", "201", "204", "301", "302"}
-	service := utils.Service{Name: "multi-status-service", URL: server.URL, Valid_Responses: &validResponses}
+	service := config.Service{Name: "multi-status-service", URL: server.URL, Valid_Responses: &validResponses}
 
-	cfg := &utils.Config{
-		Services: map[string]utils.Service{
+	cfg := &config.Config{
+		Services: map[string]config.Service{
 			"multi-status-service": service,
 		},
 	}
@@ -208,7 +209,7 @@ func TestGetServiceDataValidResponses(t *testing.T) {
 	// which one the endpoint returns on a particular fetch.
 	for _, code := range []int{http.StatusOK, http.StatusCreated, http.StatusNoContent, http.StatusMovedPermanently, http.StatusFound} {
 		statusCode = code
-		svcResponse, err := utils.NewScanner().GetServiceData(cfg)
+		svcResponse, err := monitor.NewScanner().GetServiceData(cfg)
 		if err != nil {
 			t.Fatalf("GetServiceData returned an error for status %d: %v", code, err)
 		}
@@ -227,7 +228,7 @@ func TestGetServiceDataValidResponses(t *testing.T) {
 
 	// A response outside the configured list must be flagged as down.
 	statusCode = http.StatusInternalServerError
-	svcResponse, err := utils.NewScanner().GetServiceData(cfg)
+	svcResponse, err := monitor.NewScanner().GetServiceData(cfg)
 	if err != nil {
 		t.Fatalf("GetServiceData returned an error: %v", err)
 	}

@@ -1,8 +1,10 @@
-package utils_test
+package store_test
 
 import (
 	"database/sql"
-	"goUp/utils"
+	"goUp/config"
+	"goUp/store"
+	"goUp/types"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,7 +19,7 @@ import (
 // setupGCStore builds a store and DB in a temp dir with services Alpha and
 // Beta, seeds one row for each, and registers a sync subscriber identical to
 // the one in main.go. The returned counter records how often it ran.
-func setupGCStore(t *testing.T) (*utils.ConfigStore, *sql.DB, *int) {
+func setupGCStore(t *testing.T) (*config.ConfigStore, *sql.DB, *int) {
 	t.Helper()
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "services.yml")
@@ -31,11 +33,11 @@ services:
     url: http://beta.invalid
 `)
 
-	store := utils.NewConfigStore(cfgPath)
-	if err := store.LoadFromFile(); err != nil {
+	cfgStore := config.NewConfigStore(cfgPath)
+	if err := cfgStore.LoadFromFile(); err != nil {
 		t.Fatalf("LoadFromFile: %v", err)
 	}
-	db, err := utils.InitDB(store.Get())
+	db, err := store.InitDB(cfgStore.Get())
 	if err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}
@@ -46,18 +48,18 @@ services:
 	})
 
 	for _, name := range []string{"Alpha", "Beta"} {
-		if err := utils.InsertData(db, utils.ServiceData{ServiceName: name, ServiceHTTPResponse: "200"}); err != nil {
+		if err := store.InsertData(db, types.ServiceData{ServiceName: name, ServiceHTTPResponse: "200"}); err != nil {
 			t.Fatalf("InsertData %s: %v", name, err)
 		}
 	}
 
 	runs := 0
 	// mirrors the GC subscriber registered in main.go
-	store.Subscribe(func(old, new *utils.Config) {
+	cfgStore.Subscribe(func(old, new *config.Config) {
 		runs++
-		utils.DbSyncServices(db, old, new)
+		store.DbSyncServices(db, old, new)
 	})
-	return store, db, &runs
+	return cfgStore, db, &runs
 }
 
 func writeYML(t *testing.T, path, content string) {
@@ -69,7 +71,7 @@ func writeYML(t *testing.T, path, content string) {
 
 func rowCount(t *testing.T, db *sql.DB, name string) int {
 	t.Helper()
-	rows, err := utils.GetDataForService(db, name)
+	rows, err := store.GetDataForService(db, name)
 	if err != nil {
 		t.Fatalf("GetDataForService %s: %v", name, err)
 	}
@@ -79,9 +81,9 @@ func rowCount(t *testing.T, db *sql.DB, name string) int {
 // Handlers mutate config through store.Update; removing a service there must
 // drop its rows via the subscriber.
 func TestStoreUpdateTriggersGC(t *testing.T) {
-	store, db, runs := setupGCStore(t)
+	cfgStore, db, runs := setupGCStore(t)
 
-	if err := store.Update(func(c *utils.Config) error {
+	if err := cfgStore.Update(func(c *config.Config) error {
 		delete(c.Services, "Beta")
 		return nil
 	}); err != nil {
@@ -102,14 +104,14 @@ func TestStoreUpdateTriggersGC(t *testing.T) {
 // The hot reloader calls store.Reload after an external edit; that path must
 // run the GC subscriber too.
 func TestStoreReloadTriggersGC(t *testing.T) {
-	store, db, runs := setupGCStore(t)
+	cfgStore, db, runs := setupGCStore(t)
 
-	writeYML(t, store.Path(), "db_path: "+*store.Get().Database_Location+`
+	writeYML(t, cfgStore.Path(), "db_path: "+*cfgStore.Get().Database_Location+`
 services:
   Beta:
     url: http://beta.invalid
 `)
-	changed, err := store.Reload()
+	changed, err := cfgStore.Reload()
 	if err != nil {
 		t.Fatalf("Reload: %v", err)
 	}
@@ -131,15 +133,15 @@ services:
 // Reload skips the store's own writes, so it must not run GC a second time
 // for a change Update already handled.
 func TestStoreReloadSkipsOwnWriteNoDoubleGC(t *testing.T) {
-	store, _, runs := setupGCStore(t)
+	cfgStore, _, runs := setupGCStore(t)
 
-	if err := store.Update(func(c *utils.Config) error {
+	if err := cfgStore.Update(func(c *config.Config) error {
 		delete(c.Services, "Beta")
 		return nil
 	}); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	changed, err := store.Reload()
+	changed, err := cfgStore.Reload()
 	if err != nil {
 		t.Fatalf("Reload: %v", err)
 	}
@@ -154,12 +156,12 @@ func TestStoreReloadSkipsOwnWriteNoDoubleGC(t *testing.T) {
 // A rename (configServicePut) only edits config; the subscriber must detect
 // it (same URL, new name) and move the rows rather than delete them.
 func TestStoreRenameSurvivesGC(t *testing.T) {
-	store, db, _ := setupGCStore(t)
+	cfgStore, db, _ := setupGCStore(t)
 
-	if err := store.Update(func(c *utils.Config) error {
+	if err := cfgStore.Update(func(c *config.Config) error {
 		renamed := c.Services["Beta"]
 		renamed.Name = "Gamma"
-		_, err := utils.UpdateConfigService(c, "Beta", renamed)
+		_, err := config.UpdateConfigService(c, "Beta", renamed)
 		return err
 	}); err != nil {
 		t.Fatalf("Update: %v", err)
@@ -176,16 +178,16 @@ func TestStoreRenameSurvivesGC(t *testing.T) {
 // Renaming a service by editing the file (same URL, new key) must carry its
 // rows over to the new name via the Reload path.
 func TestStoreReloadRenameKeepsRows(t *testing.T) {
-	store, db, _ := setupGCStore(t)
+	cfgStore, db, _ := setupGCStore(t)
 
-	writeYML(t, store.Path(), "db_path: "+*store.Get().Database_Location+`
+	writeYML(t, cfgStore.Path(), "db_path: "+*cfgStore.Get().Database_Location+`
 services:
   Alpha:
     url: http://alpha.invalid
   Gamma:
     url: http://beta.invalid
 `)
-	if _, err := store.Reload(); err != nil {
+	if _, err := cfgStore.Reload(); err != nil {
 		t.Fatalf("Reload: %v", err)
 	}
 
@@ -200,10 +202,10 @@ services:
 // An API rename that also changes the URL can't be matched by URL; the
 // Renames hint set by UpdateConfigService must still carry the rows over.
 func TestStoreRenameWithURLChangeKeepsRows(t *testing.T) {
-	store, db, _ := setupGCStore(t)
+	cfgStore, db, _ := setupGCStore(t)
 
-	if err := store.Update(func(c *utils.Config) error {
-		_, err := utils.UpdateConfigService(c, "Beta", utils.Service{Name: "Gamma", URL: "http://gamma.invalid"})
+	if err := cfgStore.Update(func(c *config.Config) error {
+		_, err := config.UpdateConfigService(c, "Beta", config.Service{Name: "Gamma", URL: "http://gamma.invalid"})
 		return err
 	}); err != nil {
 		t.Fatalf("Update: %v", err)
@@ -220,16 +222,16 @@ func TestStoreRenameWithURLChangeKeepsRows(t *testing.T) {
 // The Renames hint is per-change: the next Update's clone must start empty
 // so an old rename is never replayed against an unrelated change.
 func TestRenamesHintNotCarriedIntoNextUpdate(t *testing.T) {
-	store, _, _ := setupGCStore(t)
+	cfgStore, _, _ := setupGCStore(t)
 
-	if err := store.Update(func(c *utils.Config) error {
-		_, err := utils.UpdateConfigService(c, "Beta", utils.Service{Name: "Gamma", URL: "http://beta.invalid"})
+	if err := cfgStore.Update(func(c *config.Config) error {
+		_, err := config.UpdateConfigService(c, "Beta", config.Service{Name: "Gamma", URL: "http://beta.invalid"})
 		return err
 	}); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 
-	if err := store.Update(func(c *utils.Config) error {
+	if err := cfgStore.Update(func(c *config.Config) error {
 		if len(c.Renames) != 0 {
 			t.Errorf("Renames leaked into next Update: %v", c.Renames)
 		}

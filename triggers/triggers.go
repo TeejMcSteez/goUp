@@ -1,4 +1,4 @@
-package utils
+package triggers
 
 import (
 	"bytes"
@@ -12,6 +12,16 @@ import (
 	"slices"
 	"time"
 )
+
+// httpClient sends every notifier HTTP request. A var so tests can swap its
+// transport (see export_test.go).
+var httpClient = &http.Client{
+	Timeout: 30 * time.Second,
+	Transport: &http.Transport{
+		IdleConnTimeout: 30 * time.Second,
+		MaxIdleConns:    10,
+	},
+}
 
 // resolveBackoff parses a trigger-specific backoff period, falling back to the
 // global trigger backoff when the trigger doesn't define its own.
@@ -123,72 +133,4 @@ func postJSON(ctx context.Context, url string, payload any, opts ...reqOption) e
 		}
 	}
 	return nil
-}
-
-// SetupTrigger copies Trigger config from cfg and registers configured notifiers.
-func SetupTrigger(cfg *Config) *Trigger {
-	t := &cfg.Triggers
-	t.notifiers = nil
-
-	if cfg.Triggers.Backoff_Period != nil && *cfg.Triggers.Backoff_Period != "" {
-		dur, err := time.ParseDuration(*cfg.Triggers.Backoff_Period)
-		if err != nil {
-			slog.Warn("Invalid trigger backoff period, disabling backoff", "period", *cfg.Triggers.Backoff_Period, "error", err)
-			t.backoffDuration = 0
-		} else {
-			slog.Info("Trigger backoff period set", "duration", dur)
-			t.backoffDuration = dur
-		}
-	} else {
-		slog.Info("No backoff period setup")
-	}
-
-	t.MQTT.backoffDuration = resolveBackoff("MQTT", t.MQTT.Backoff_Period, t.backoffDuration)
-	t.Webhook.backoffDuration = resolveBackoff("Webhook", t.Webhook.Backoff_Period, t.backoffDuration)
-	t.SMTP.backoffDuration = resolveBackoff("SMTP", t.SMTP.Backoff_Period, t.backoffDuration)
-	t.Gotify.backoffDuration = resolveBackoff("Gotify", t.Gotify.Backoff_Period, t.backoffDuration)
-	t.Slack.backoffDuration = resolveBackoff("Slack", t.Slack.Backoff_Period, t.backoffDuration)
-	t.Telegram.backoffDuration = resolveBackoff("Telegram", t.Telegram.Backoff_Period, t.backoffDuration)
-	t.HA.backoffDuration = resolveBackoff("Home Assistant", t.HA.Backoff_Period, t.backoffDuration)
-	t.Discord.backoffDuration = resolveBackoff("Discord", t.Discord.Backoff_Period, t.backoffDuration)
-
-	t.bindNotifiers()
-	if len(t.notifiers) == 0 {
-		slog.Info("No MQTT broker, Webhook URL, or SMTP server setup, exiting trigger setup")
-		return t
-	}
-
-	slog.Info("Triggers setup")
-	return t
-}
-
-// bindNotifiers rebuilds t.notifiers as pointers into t's OWN fields.
-// Must be re-run whenever a Trigger is copied (e.g. Config.Clone), otherwise
-// the copy's notifiers still point at the original struct's fields.
-func (t *Trigger) bindNotifiers() {
-	t.notifiers = nil
-	if t.MQTT.IsConfigured() {
-		t.notifiers = append(t.notifiers, &t.MQTT)
-	}
-	if t.Webhook.IsConfigured() {
-		t.notifiers = append(t.notifiers, &t.Webhook)
-	}
-	if t.SMTP.IsConfigured() {
-		t.notifiers = append(t.notifiers, &t.SMTP)
-	}
-	if t.Gotify.IsConfigured() {
-		t.notifiers = append(t.notifiers, &t.Gotify)
-	}
-	if t.Slack.IsConfigured() {
-		t.notifiers = append(t.notifiers, &t.Slack)
-	}
-	if t.Telegram.IsConfigured() {
-		t.notifiers = append(t.notifiers, &t.Telegram)
-	}
-	if t.HA.IsConfigured() {
-		t.notifiers = append(t.notifiers, &t.HA)
-	}
-	if t.Discord.IsConfigured() {
-		t.notifiers = append(t.notifiers, &t.Discord)
-	}
 }

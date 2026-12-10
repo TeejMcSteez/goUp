@@ -3,6 +3,9 @@ package server
 import (
 	"encoding/binary"
 	"encoding/json"
+	"goUp/config"
+	"goUp/store"
+	"goUp/types"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,29 +14,27 @@ import (
 	"testing"
 	"time"
 
-	"goUp/utils"
-
 	"github.com/gorilla/websocket"
 )
 
-func dialTestWs(t *testing.T) (*websocket.Conn, *utils.ConfigStore) {
+func dialTestWs(t *testing.T) (*websocket.Conn, *config.ConfigStore) {
 	t.Helper()
 	dbPath := "./test_ws.db"
 	cfgPath := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(cfgPath, []byte("db_path: "+dbPath+"\nschedule:\n  span: 60\n  interval: seconds\nservices:\n  test_service:\n    url: http://example.com\n"), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
-	store := utils.NewConfigStore(cfgPath)
-	if err := store.LoadFromFile(); err != nil {
+	cfgStore := config.NewConfigStore(cfgPath)
+	if err := cfgStore.LoadFromFile(); err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	db, err := utils.InitDB(store.Get())
+	db, err := store.InitDB(cfgStore.Get())
 	if err != nil {
 		t.Fatalf("init db: %v", err)
 	}
 	hub := NewHub()
 	go hub.Run()
-	s := &Server{db: db, hub: hub, store: store}
+	s := &Server{db: db, hub: hub, cfgStore: cfgStore}
 	ts := httptest.NewServer(http.HandlerFunc(s.handleWs))
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http"), nil)
 	if err != nil {
@@ -45,7 +46,7 @@ func dialTestWs(t *testing.T) (*websocket.Conn, *utils.ConfigStore) {
 	if err != nil {
 		t.Fatalf("read seed: %v", err)
 	}
-	var seed utils.ServiceResponse
+	var seed types.ServiceResponse
 	if typ != websocket.TextMessage || json.Unmarshal(b, &seed) != nil || strings.Contains(string(b), `"id"`) {
 		t.Fatalf("want unwrapped live data seed, got %d %s", typ, b)
 	}
@@ -55,7 +56,7 @@ func dialTestWs(t *testing.T) (*websocket.Conn, *utils.ConfigStore) {
 		_ = db.Close()
 		_ = os.Remove(dbPath)
 	})
-	return conn, store
+	return conn, cfgStore
 }
 
 func request(t *testing.T, conn *websocket.Conn, req string) (int, []byte) {
@@ -162,7 +163,7 @@ func requestSync(t *testing.T, conn *websocket.Conn, req string) []wsReply {
 }
 
 // upsertRequest builds a ServiceUpsert request with id 8.
-func upsertRequest(t *testing.T, name string, svc utils.Service) string {
+func upsertRequest(t *testing.T, name string, svc config.Service) string {
 	t.Helper()
 	b, err := json.Marshal(readMessage{ID: 8, Type: ServiceUpsert, UpdateParams: UpdateParams{Name: name, NewService: svc}})
 	if err != nil {
@@ -197,17 +198,17 @@ func TestWsServiceUpsert(t *testing.T) {
 		{"insert with mismatched inner name", "new_service", "other", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			conn, store := dialTestWs(t)
-			notified := make(chan *utils.Config, 1)
-			store.Subscribe(func(_, cur *utils.Config) { notified <- cur })
-			before := store.Get()
+			conn, cfgStore := dialTestWs(t)
+			notified := make(chan *config.Config, 1)
+			cfgStore.Subscribe(func(_, cur *config.Config) { notified <- cur })
+			before := cfgStore.Get()
 
 			desc, retry, active := "new desc", 3, false
-			wantUpsertOK(t, requestSync(t, conn, upsertRequest(t, tc.key, utils.Service{
+			wantUpsertOK(t, requestSync(t, conn, upsertRequest(t, tc.key, config.Service{
 				Name: tc.svcName, URL: "http://upserted.example.com", Description: &desc, Retry_Requests: &retry, Active: &active,
 			})))
 
-			check := func(where string, cfg *utils.Config) {
+			check := func(where string, cfg *config.Config) {
 				t.Helper()
 				if len(cfg.Services) != tc.wantServices {
 					t.Errorf("%s: %d services, want %d", where, len(cfg.Services), tc.wantServices)
@@ -237,10 +238,10 @@ func TestWsServiceUpsert(t *testing.T) {
 				}
 			}
 
-			check("store", store.Get())
+			check("store", cfgStore.Get())
 
 			// a fresh store proves the upsert reached disk, not just memory
-			onDisk := utils.NewConfigStore(store.Path())
+			onDisk := config.NewConfigStore(cfgStore.Path())
 			if err := onDisk.LoadFromFile(); err != nil {
 				t.Fatalf("reload config: %v", err)
 			}
@@ -267,9 +268,9 @@ func TestWsServiceUpsert_EmptyName(t *testing.T) {
 		{"no params", `{}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			conn, store := dialTestWs(t)
-			before := store.Get()
-			fileBefore, err := os.ReadFile(store.Path())
+			conn, cfgStore := dialTestWs(t)
+			before := cfgStore.Get()
+			fileBefore, err := os.ReadFile(cfgStore.Path())
 			if err != nil {
 				t.Fatalf("read config: %v", err)
 			}
@@ -282,10 +283,10 @@ func TestWsServiceUpsert_EmptyName(t *testing.T) {
 				t.Errorf("want error reply to id 9, got %+v", r)
 			}
 
-			if store.Get() != before {
-				t.Errorf("rejected upsert published a new config: %+v", store.Get().Services)
+			if cfgStore.Get() != before {
+				t.Errorf("rejected upsert published a new config: %+v", cfgStore.Get().Services)
 			}
-			fileAfter, err := os.ReadFile(store.Path())
+			fileAfter, err := os.ReadFile(cfgStore.Path())
 			if err != nil {
 				t.Fatalf("read config: %v", err)
 			}
@@ -298,29 +299,29 @@ func TestWsServiceUpsert_EmptyName(t *testing.T) {
 
 // A config file without a services section loads with a nil Services map.
 func TestWsServiceUpsert_NilServices(t *testing.T) {
-	conn, store := dialTestWs(t)
-	if err := store.Update(func(c *utils.Config) error {
+	conn, cfgStore := dialTestWs(t)
+	if err := cfgStore.Update(func(c *config.Config) error {
 		c.Services = nil
 		return nil
 	}); err != nil {
 		t.Fatalf("clear services: %v", err)
 	}
 
-	wantUpsertOK(t, requestSync(t, conn, upsertRequest(t, "first", utils.Service{URL: "http://first.example.com"})))
+	wantUpsertOK(t, requestSync(t, conn, upsertRequest(t, "first", config.Service{URL: "http://first.example.com"})))
 
-	if got := store.Get().Services["first"].URL; got != "http://first.example.com" {
+	if got := cfgStore.Get().Services["first"].URL; got != "http://first.example.com" {
 		t.Errorf("URL = %q, want http://first.example.com", got)
 	}
 }
 
 // A service with long fields must fit under readLimit.
 func TestWsServiceUpsert_LargeMessage(t *testing.T) {
-	conn, store := dialTestWs(t)
+	conn, cfgStore := dialTestWs(t)
 	desc := strings.Repeat("a", 12<<10)
 
-	wantUpsertOK(t, requestSync(t, conn, upsertRequest(t, "test_service", utils.Service{URL: "http://example.com", Description: &desc})))
+	wantUpsertOK(t, requestSync(t, conn, upsertRequest(t, "test_service", config.Service{URL: "http://example.com", Description: &desc})))
 
-	if got := store.Get().Services["test_service"].Description; got == nil || *got != desc {
+	if got := cfgStore.Get().Services["test_service"].Description; got == nil || *got != desc {
 		t.Error("long description not stored")
 	}
 }

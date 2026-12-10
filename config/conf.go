@@ -1,4 +1,4 @@
-package utils
+package config
 
 import (
 	"fmt"
@@ -365,44 +365,32 @@ func UpdateBackoff(conf *Config, newTime string, trigger string) (*Config, error
 	}
 
 	var period *string
-	var dur time.Duration
 	if newTime != "" {
-		parsed, err := time.ParseDuration(newTime)
-		if err != nil {
+		if _, err := time.ParseDuration(newTime); err != nil {
 			return nil, err
 		}
 		period = &newTime
-		dur = parsed
 	}
 
 	switch trigger {
 	case "mqtt":
 		conf.Triggers.MQTT.Backoff_Period = period
-		conf.Triggers.MQTT.backoffDuration = dur
 	case "webhook":
 		conf.Triggers.Webhook.Backoff_Period = period
-		conf.Triggers.Webhook.backoffDuration = dur
 	case "smtp":
 		conf.Triggers.SMTP.Backoff_Period = period
-		conf.Triggers.SMTP.backoffDuration = dur
 	case "gotify":
 		conf.Triggers.Gotify.Backoff_Period = period
-		conf.Triggers.Gotify.backoffDuration = dur
 	case "slack":
 		conf.Triggers.Slack.Backoff_Period = period
-		conf.Triggers.Slack.backoffDuration = dur
 	case "telegram":
 		conf.Triggers.Telegram.Backoff_Period = period
-		conf.Triggers.Telegram.backoffDuration = dur
 	case "ha":
 		conf.Triggers.HA.Backoff_Period = period
-		conf.Triggers.HA.backoffDuration = dur
 	case "discord":
 		conf.Triggers.Discord.Backoff_Period = period
-		conf.Triggers.Discord.backoffDuration = dur
 	case "", "global":
 		conf.Triggers.Backoff_Period = period
-		conf.Triggers.backoffDuration = dur
 	default:
 		return nil, fmt.Errorf("unknown trigger %q", trigger)
 	}
