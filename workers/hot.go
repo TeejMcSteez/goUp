@@ -23,7 +23,10 @@ func StartHotReloaderWithInterval(ctx context.Context, cfgStore *config.ConfigSt
 
 func startHotReloader(ctx context.Context, cfgStore *config.ConfigStore, interval time.Duration) {
 	path := cfgStore.Path()
-	lastModTime, err := store.GetFileTimestamp(path)
+	timeout := interval / 2
+	hctx, cancel := context.WithTimeout(ctx, timeout)
+	lastHash, err := store.Hash(hctx, path)
+	cancel()
 	if err != nil {
 		slog.Error("Failed to get file information while starting hot reloading service", "error", err)
 	}
@@ -34,15 +37,17 @@ func startHotReloader(ctx context.Context, cfgStore *config.ConfigStore, interva
 	for {
 		select {
 		case <-ticker.C:
-			t, err := store.GetFileTimestamp(path)
+			hctx, cancel := context.WithTimeout(ctx, timeout)
+			h, err := store.Hash(hctx, path)
+			cancel()
 			if err != nil {
 				slog.Error("Failed to get file information while reloading", "error", err)
 				continue
 			}
-			if t.Equal(lastModTime) {
+			if h == lastHash {
 				continue
 			}
-			lastModTime = t
+			lastHash = h
 			// Reload skips content the store wrote itself (hash match), so
 			// program writes don't trigger a redundant reload.
 			changed, err := cfgStore.Reload()
