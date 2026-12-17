@@ -2,9 +2,11 @@ package workers_test
 
 import (
 	"context"
+	"fmt"
 	"goUp/config"
 	"goUp/workers"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -62,39 +64,64 @@ func TestHotReloaderInvalidPathStopsOnContextCancel(t *testing.T) {
 	}
 }
 
-// Verify that a file modification is detected: after updating the file, the
-// reloader should log and call Setup. We test detection by checking the
-// timestamp comparison rather than waiting for the full 5-second tick, so we
-// skip timing here and rely on the context-cancel behaviour above for the loop.
+// An external edit to the config file should be picked up by the reloader:
+// the store publishes the new config and runs its subscribers.
 func TestHotReloaderDetectsFileChange(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "hot_reloader_change_test_*.yml")
-	if err != nil {
-		t.Fatalf("Failed to create temp file: %v", err)
+	path := filepath.Join(t.TempDir(), "hot_reload.yml")
+	initial := "services:\n  seed:\n    url: https://seed.example.com\n"
+	if err := os.WriteFile(path, []byte(initial), 0644); err != nil {
+		t.Fatalf("write initial config: %v", err)
 	}
-	defer func() {
-		if err := os.Remove(tmpFile.Name()); err != nil {
-			t.Errorf("Failed to remove temporary file: %v", err)
+
+	cfgStore := config.NewConfigStore(path)
+	if err := cfgStore.LoadFromFile(); err != nil {
+		t.Fatalf("load initial config: %v", err)
+	}
+
+	reloaded := make(chan *config.Config, 16)
+	cfgStore.Subscribe(func(_, next *config.Config) {
+		select {
+		case reloaded <- next:
+		default:
 		}
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		workers.StartHotReloaderWithInterval(ctx, cfgStore, 20*time.Millisecond)
 	}()
-	if err := tmpFile.Close(); err != nil {
-		t.Errorf("Failed to close temp file: %v", err)
-	}
+	defer func() {
+		cancel()
+		<-done
+	}()
 
-	before, err := os.Stat(tmpFile.Name())
-	if err != nil {
-		t.Fatalf("Failed to stat file before write: %v", err)
-	}
+	// The reloader takes its baseline hash when it starts, which may land
+	// after an early write. Write a new version each attempt so a later one
+	// always differs from whatever the baseline captured.
+	deadline := time.After(3 * time.Second)
+	for n := 0; ; n++ {
+		name := fmt.Sprintf("edited%d", n)
+		edited := fmt.Sprintf("services:\n  %s:\n    url: https://%s.example.com\n", name, name)
+		if err := os.WriteFile(path, []byte(edited), 0644); err != nil {
+			t.Fatalf("write edited config: %v", err)
+		}
 
-	if err := os.WriteFile(tmpFile.Name(), []byte("changed"), 0644); err != nil {
-		t.Fatalf("Failed to write to temp file: %v", err)
-	}
-
-	after, err := os.Stat(tmpFile.Name())
-	if err != nil {
-		t.Fatalf("Failed to stat file after write: %v", err)
-	}
-
-	if !after.ModTime().After(before.ModTime()) || after.ModTime().Equal(before.ModTime()) {
-		t.Skip("Failed to properly detect file changes with current file system due to time issues")
+		select {
+		case next := <-reloaded:
+			if _, ok := next.Services[name]; !ok {
+				// Picked up an earlier version; keep going until we see ours.
+				continue
+			}
+			if _, ok := cfgStore.Get().Services[name]; !ok {
+				t.Fatalf("store did not publish reloaded config with service %q", name)
+			}
+			return
+		case <-time.After(200 * time.Millisecond):
+			// No reload yet; try again with a fresh version.
+		case <-deadline:
+			t.Fatal("hot reloader did not reload after the config file was edited")
+		}
 	}
 }

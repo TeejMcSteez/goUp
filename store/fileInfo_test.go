@@ -1,9 +1,13 @@
 package store_test
 
 import (
+	"context"
+	"crypto/sha256"
+	"errors"
 	"goUp/store"
 	"goUp/types"
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -104,5 +108,54 @@ func TestGetFilestampSize(t *testing.T) {
 	tolerance := 2 * time.Second
 	if stamp.Before(before.Add(-tolerance)) || stamp.After(after.Add(tolerance)) {
 		t.Fatal("Timestamp between start and file creation was 2 seconds +-")
+	}
+}
+
+func TestHashMatchesContentAndDetectsChange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hash_test.yml")
+
+	first := []byte("services:\n  a:\n    url: https://a.example.com\n")
+	if err := os.WriteFile(path, first, 0644); err != nil {
+		t.Fatalf("write first content: %v", err)
+	}
+	h1, err := store.Hash(context.Background(), path)
+	if err != nil {
+		t.Fatalf("hash first content: %v", err)
+	}
+	if h1 != sha256.Sum256(first) {
+		t.Fatal("hash does not match sha256 of the file contents")
+	}
+
+	second := []byte("services:\n  b:\n    url: https://b.example.com\n")
+	if err := os.WriteFile(path, second, 0644); err != nil {
+		t.Fatalf("write second content: %v", err)
+	}
+	h2, err := store.Hash(context.Background(), path)
+	if err != nil {
+		t.Fatalf("hash second content: %v", err)
+	}
+	if h1 == h2 {
+		t.Fatal("hash did not change after the file contents changed")
+	}
+}
+
+func TestHashCancelledContext(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hash_cancel.yml")
+	if err := os.WriteFile(path, []byte("x"), 0644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := store.Hash(ctx, path); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func TestHashMissingFile(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "does_not_exist.yml")
+	if _, err := store.Hash(context.Background(), missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected os.ErrNotExist, got %v", err)
 	}
 }
