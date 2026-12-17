@@ -1,8 +1,11 @@
 package store
 
 import (
+	"context"
+	"crypto/sha256"
 	"errors"
 	"goUp/config"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -54,4 +57,38 @@ func GetFileTimestamp(path string) (t time.Time, err error) {
 		return time.Now(), err
 	}
 	return fileInfo.ModTime(), nil
+}
+
+// ctxReader checks ctx before every Read so a cancel or deadline stops a
+// long copy between chunks. It cannot interrupt a single blocked read.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
+// Hash returns the SHA-256 of the file's contents, stopping early if ctx is
+// cancelled or its deadline passes.
+func Hash(ctx context.Context, name string) (_ [32]byte, err error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	defer func() {
+		err = errors.Join(err, f.Close())
+	}()
+
+	h := sha256.New()
+	if _, err = io.Copy(h, ctxReader{ctx, f}); err != nil {
+		return [32]byte{}, err
+	}
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum, nil
 }
