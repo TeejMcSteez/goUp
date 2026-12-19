@@ -2,11 +2,13 @@ package config
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -48,12 +50,43 @@ func defaultConfig(path string) *Config {
 	}
 }
 
-// parseConfig unmarshals YAML into a ready-to-publish Config: path set,
-// service names filled from their map keys, and triggers derived.
+// configFormat maps a config path's extension to its on-disk format.
+func configFormat(path string) (string, error) {
+	switch ext := strings.ToLower(filepath.Ext(path)); ext {
+	case ".json":
+		return "json", nil
+	case ".yaml", ".yml":
+		return "yaml", nil
+	default:
+		return "", fmt.Errorf("unsupported config file extension %q (want .json, .yaml or .yml)", ext)
+	}
+}
+
+// parseConfig unmarshals JSON or YAML (chosen by the path's extension) into
+// a ready-to-publish Config: path set and service names filled from their
+// map keys.
+//
+// JSON config files are decoded with the YAML decoder on purpose. The JSON
+// format exists so users can generate config from tooling (e.g. Ansible's
+// to_json) instead of YAML, so both formats must share ONE schema: the
+// snake_case keys from the `yaml` struct tags (db_path, home_assistant,
+// backoff, ...). The `json` tags can't be used for this because they define
+// the HTTP API contract with the frontend (Go field names like Mqtt_broker,
+// Backoff_Period) and must stay as they are. JSON is valid YAML, so
+// yaml.Unmarshal reads it directly using the yaml tags.
 func parseConfig(path string, data []byte) (*Config, error) {
+	format, err := configFormat(path)
+	if err != nil {
+		return nil, err
+	}
+	// The YAML decoder would also accept YAML syntax inside a .json file;
+	// reject that up front so a .json config is always real JSON.
+	if format == "json" && !json.Valid(data) {
+		return nil, fmt.Errorf("parsing %s: file is not valid JSON", path)
+	}
 	cfg := new(Config)
 	if err := yaml.Unmarshal(data, cfg); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	cfg.ConfigPath = path
 	for key, svc := range cfg.Services {
@@ -61,6 +94,39 @@ func parseConfig(path string, data []byte) (*Config, error) {
 		cfg.Services[key] = svc
 	}
 	return cfg, nil
+}
+
+// marshalConfig serialises c in the format matching path's extension.
+//
+// JSON output goes through YAML first for the same reason parseConfig reads
+// JSON with the YAML decoder: the file must use the snake_case `yaml` tag
+// names, not the `json` tags (which belong to the frontend API). Marshalling
+// to YAML applies the yaml tags (including ",inline" and "-"); decoding that
+// back into a generic map and encoding it as JSON keeps those key names while
+// producing standard JSON. json.Marshal sorts map keys, so output is stable
+// and the store's echo hash stays consistent between writes.
+func marshalConfig(path string, c *Config) ([]byte, error) {
+	format, err := configFormat(path)
+	if err != nil {
+		return nil, err
+	}
+	yamlData, err := yaml.Marshal(c)
+	if err != nil {
+		return nil, err
+	}
+	if format == "yaml" {
+		return yamlData, nil
+	}
+
+	var generic map[string]any
+	if err := yaml.Unmarshal(yamlData, &generic); err != nil {
+		return nil, err
+	}
+	data, err := json.MarshalIndent(generic, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
 }
 
 // LoadFromFile reads the config file (writing a default one if missing),
@@ -137,7 +203,7 @@ func (s *ConfigStore) Subscribe(fn func(old, new *Config)) {
 // handles storing on disk and checksum gen
 // ensuring future updates aren't duplicate
 func (s *ConfigStore) persist(c *Config) error {
-	data, err := yaml.Marshal(c)
+	data, err := marshalConfig(s.path, c)
 	if err != nil {
 		return err
 	}
@@ -145,7 +211,7 @@ func (s *ConfigStore) persist(c *Config) error {
 	// Write to a temp file in the same dir, then rename over the real one.
 	// Rename is atomic on the same filesystem, so a reader sees either the
 	// old file or the new one, never a half-written one.
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".config-*.yml")
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".config-*"+filepath.Ext(s.path))
 	if err != nil {
 		return err
 	}
