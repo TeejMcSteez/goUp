@@ -16,7 +16,7 @@ type Config struct {
 
 	// ConfigPath is the filesystem path this config was loaded from.
 	// Used internally for write-back operations; not serialized to YAML.
-	ConfigPath string `yaml:"-"`
+	ConfigPath string `yaml:"-" json:"-"`
 
 	// Renames records old->new service names made by the current
 	// store.Update so subscribers can tell a rename from delete+add.
