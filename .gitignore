@@ -49,3 +49,5 @@ perf
 __debug_*
 
 *.tsbuildinfo
+
+services.json
