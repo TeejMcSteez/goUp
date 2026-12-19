@@ -165,6 +165,20 @@ triggers:
     discord_auth: "Bot <token>"
     discord_channel_id: "123456789012345678"
 ```
+## Share links (read-only, proof of concept)
+
+You can give someone a read-only link to the dashboard (issue #125). Create one under **Settings → Public Share Links**, or add it to `services.yml`:
+
+```yaml
+share_links:
+  - name: Family
+    token: <a long random string>
+```
+
+The link is `http://<host>:8101/share/<token>/`. It shows Overview, Services and Analytics live, with no Settings tab and no manual refresh. Its websocket refuses `fire` and `ServiceUpsert`, hides API response bodies, and drops viewers as soon as the link is revoked.
+
+The admin UI on `:8101` still has no login. To put a share link on the internet without exposing it, start GoUp with `-share-addr :8102` and expose only that port: it serves the share pages, their websocket and the built assets, and nothing else.
+
 ## Notifications
 
 These are **subject to change** 

@@ -20,6 +20,9 @@ type Server struct {
 	serveUi  bool
 	handler  *GoupHandler
 	hub      *Hub
+	// shareAddr, when set, serves only the read-only share link routes on
+	// a second address (see publicHandler).
+	shareAddr string
 }
 
 type GoupHandler struct {
@@ -47,6 +50,13 @@ var content embed.FS
 // Returns a new server instance
 func NewServer(db *sql.DB, scd *scheduler.Scheduler, serveUi bool, handler GoupHandler, hub *Hub, cfgStore *config.ConfigStore) *Server {
 	return &Server{db: db, scd: scd, serveUi: serveUi, handler: &handler, hub: hub, cfgStore: cfgStore}
+}
+
+// WithShareAddr also serves read-only share links on addr, a listener that
+// has no admin UI or config routes.
+func (s *Server) WithShareAddr(addr string) *Server {
+	s.shareAddr = addr
+	return s
 }
 
 // Starts server with all handler functions
@@ -90,6 +100,8 @@ func (s *Server) Start() error {
 		"/api/config/discord":        s.ConfigDiscordApi,
 		"/api/config/backoff":        s.ConfigBackoffApi,
 		"/api/config/size":           s.ConfigDatabaseApi,
+		"/api/config/share":          s.ConfigShareApi,
+		"/share/":                    s.ShareRoute,
 		"/swagger/":                  httpSwagger.WrapHandler,
 		"/ws":                        s.handleWs,
 	}
@@ -99,6 +111,19 @@ func (s *Server) Start() error {
 	}
 
 	s.handler.next = http.DefaultServeMux
+
+	if s.shareAddr != "" {
+		public, err := s.publicHandler()
+		if err != nil {
+			return err
+		}
+		go func() {
+			slog.Info("Serving read-only share links", "address", s.shareAddr)
+			if err := http.ListenAndServe(s.shareAddr, public); err != nil {
+				slog.Error("share link listener stopped", "error", err)
+			}
+		}()
+	}
 	slog.Info("Starting server", "address", "http://localhost:8101/")
 	if err := http.ListenAndServe(":8101", s.handler); err != nil {
 		return err

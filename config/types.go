@@ -14,6 +14,11 @@ type Config struct {
 
 	Schedule *ScheduleState `yaml:"schedule"`
 
+	// ShareLinks are read-only public links to the dashboard (issue #125).
+	// Anyone holding a link's token can view live data and analytics but
+	// can't change config or trigger fetches.
+	ShareLinks []ShareLink `yaml:"share_links,omitempty"`
+
 	// ConfigPath is the filesystem path this config was loaded from.
 	// Used internally for write-back operations; not serialized to YAML.
 	ConfigPath string `yaml:"-"`
@@ -143,6 +148,14 @@ type Service struct {
 // A service defaults to active unless explicitly disabled in config.
 func (s Service) IsActive() bool {
 	return s.Active == nil || *s.Active
+}
+
+// ShareLink is one read-only public link. Token is the secret part of the
+// URL (/share/<token>/); Name is only a label for the owner.
+type ShareLink struct {
+	Name    string `yaml:"name" json:"name"`
+	Token   string `yaml:"token" json:"token"`
+	Created string `yaml:"created" json:"created"`
 }
 
 // Schedule state persisted to config

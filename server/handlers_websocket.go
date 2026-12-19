@@ -35,6 +35,18 @@ type wsConn struct {
 	db       *sql.DB
 	cfgStore *config.ConfigStore
 	scd      *workers.Scheduler
+	// shareToken is set for read-only share link viewers (issue #125).
+	// Empty means a normal, fully trusted dashboard connection.
+	shareToken string
+}
+
+// readOnly reports whether this connection came in through a share link.
+func (ws *wsConn) readOnly() bool { return ws.shareToken != "" }
+
+// shareRevoked reports whether a share link connection's token has been
+// removed from config since it connected.
+func (ws *wsConn) shareRevoked() bool {
+	return ws.readOnly() && !config.ValidShareToken(ws.cfgStore.Get(), ws.shareToken)
 }
 
 // Hub owns the set of connected wsConns and is the only goroutine that
@@ -119,12 +131,19 @@ const (
 // @Failure 500 {string} string "internal server error"
 // @Router /ws [get]
 func (s *Server) handleWs(w http.ResponseWriter, req *http.Request) {
+	s.serveWs(w, req, "")
+}
+
+// serveWs upgrades the connection. A non-empty shareToken makes it a
+// read-only share link connection (see handlers_share.go); the caller has
+// already checked the token.
+func (s *Server) serveWs(w http.ResponseWriter, req *http.Request, shareToken string) {
 	conn, err := upgrader.Upgrade(w, req, nil)
 	if err != nil {
 		slog.Error("websocket handler error", "error", err)
 		return
 	}
-	wsConn := &wsConn{db: s.db, cfgStore: s.cfgStore, conn: conn, done: make(chan struct{}), send: make(chan []byte, 16), reply: make(chan outMsg, 16), hub: s.hub, scd: s.scd}
+	wsConn := &wsConn{db: s.db, cfgStore: s.cfgStore, conn: conn, done: make(chan struct{}), send: make(chan []byte, 16), reply: make(chan outMsg, 16), hub: s.hub, scd: s.scd, shareToken: shareToken}
 	// Seed the client with the current services/status/TLS state read
 	// straight from the DB, so it has data before the next fetch cycle
 	// broadcasts. Queued before register so it's always the first message
@@ -251,6 +270,18 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 	}
 	slog.Debug("websocket request", "id", msg.ID, "type", msg.Type)
 
+	if ws.readOnly() {
+		if ws.shareRevoked() {
+			ws.stop()
+			return
+		}
+		switch msg.Type {
+		case Fire, ServiceUpsert:
+			ws.replyError(msg.ID, msg.Type, errors.New("this is a read-only share link"))
+			return
+		}
+	}
+
 	switch msg.Type {
 	case ReadErrors:
 		data, err := store.GetErrorData(ws.db, msg.ErrParams.Limit, msg.ErrParams.SortOrder)
@@ -258,6 +289,9 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 			slog.Error("failed to get error data for websocket client", "ERROR", err)
 			ws.replyError(msg.ID, msg.Type, errors.New("failed to get error data"))
 			return
+		}
+		if ws.readOnly() {
+			redactServices(data)
 		}
 		ws.replyJSON(msg.ID, msg.Type, data)
 	case ReadResponseTimes:
@@ -274,6 +308,10 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 			slog.Error("failed to get live data for websocket client", "ERROR", err)
 			ws.replyError(msg.ID, msg.Type, errors.New("failed to get live data"))
 			return
+		}
+		if ws.readOnly() {
+			redactServices(data.AllServices)
+			redactServices(data.DownServices)
 		}
 		ws.replyJSON(msg.ID, msg.Type, data)
 	case ReadUptime:
@@ -404,6 +442,15 @@ func (ws *wsConn) writeLoop() {
 		case b, ok := <-ws.send:
 			if !ok {
 				return
+			}
+			if ws.readOnly() {
+				if ws.shareRevoked() {
+					ws.stop()
+					return
+				}
+				if b = redactLivePayload(b); b == nil {
+					continue
+				}
 			}
 			if err := ws.conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
 				slog.Error("error setting read deadline in websocket writeLoop", "error", err)

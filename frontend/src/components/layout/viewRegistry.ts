@@ -1,4 +1,5 @@
 import { lazy, type ComponentType } from "react";
+import { IS_SHARED_VIEW } from "../../lib/share";
 
 const nullModule: { default: ComponentType } = { default: () => null };
 const RELOAD_KEY = "goup:chunk-reload";
@@ -39,12 +40,17 @@ export interface Tab {
 
 // Ordered tab list — drives the desktop tab bar, mobile prev/next arrows,
 // swipe navigation, and Ctrl/Cmd+number shortcuts.
-export const TABS: Tab[] = [
+const ALL_TABS: Tab[] = [
   { id: "overview", label: "Overview", key: "1" },
   { id: "services", label: "Services", key: "2" },
   { id: "analytics", label: "Analytics", key: "3" },
   { id: "settings", label: "Settings", key: "4" },
 ];
+
+// A share link only gets the read-only views.
+export const TABS: Tab[] = IS_SHARED_VIEW
+  ? ALL_TABS.filter((t) => t.id !== "settings")
+  : ALL_TABS;
 
 export const KEY_MAP: Record<string, string> = Object.fromEntries(
   TABS.map((t) => [t.key, t.id]),

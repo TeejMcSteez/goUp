@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { LiveData } from "../types";
+import { SHARE_PREFIX } from "../lib/share";
 
 // Services/status/TLS arrive in the /ws payload itself (the server sends
 // it on connect and on every fetch cycle), so it's written straight into
@@ -76,7 +77,7 @@ export function refreshLiveQueries(queryClient: QueryClient) {
 
 function wsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/ws`;
+  return `${proto}//${window.location.host}${SHARE_PREFIX}/ws`;
 }
 
 // A /ws connection living outside React, shaped for useSyncExternalStore:

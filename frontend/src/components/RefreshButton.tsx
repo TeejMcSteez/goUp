@@ -1,7 +1,13 @@
 import { useState } from "react";
 import fireManual from "../hooks/fireManual";
+import { IS_SHARED_VIEW } from "../lib/share";
 
 export default function RefreshButton() {
+  if (IS_SHARED_VIEW) return null;
+  return <RefreshLink />;
+}
+
+function RefreshLink() {
   const [error, setError] = useState(null)
   // fresh data arrives over the websocket once the fetch cycle finishes
   const fire = () => {

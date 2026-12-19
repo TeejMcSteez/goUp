@@ -32,6 +32,7 @@ func main() {
 	origin := flag.String("origin", "*", "Sets allowed origin\nDefault is \"*\"")
 	endpoint := flag.String("endpoint", "1.1.1.1:53", "Endpoint used to check hosts outbound network status\nDefault uses Cloudflares public DNS resolver")
 	backup := flag.Bool("backup", false, "Used to create a manual backup of the database")
+	shareAddr := flag.String("share-addr", "", "Optional address (e.g. \":8102\") that serves only read-only share links\nExpose this one publicly and keep :8101 on your LAN")
 	flag.Parse()
 	if *getVersion {
 		log.Print("Build Version: " + utils.Version)
@@ -84,7 +85,7 @@ func main() {
 			Cors:   *cors,
 			Origin: origin,
 		}
-		if serverCreateErr := server.NewServer(db, sch, *serveReact, handler, hub, cfgStore).Start(); serverCreateErr != nil {
+		if serverCreateErr := server.NewServer(db, sch, *serveReact, handler, hub, cfgStore).WithShareAddr(*shareAddr).Start(); serverCreateErr != nil {
 			log.Fatalf("Server failed to start: %v", serverCreateErr)
 		}
 		log.Println("Server started")
