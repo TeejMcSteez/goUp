@@ -300,6 +300,7 @@ func (s *Config) Clone() *Config {
 	n.Schedule = clonePtr(s.Schedule)
 	// ShareLink holds only strings, so copying the slice is a deep copy.
 	n.ShareLinks = slices.Clone(s.ShareLinks)
+	n.OIDC = s.OIDC.Clone()
 
 	if s.Services != nil {
 		n.Services = make(map[string]Service, len(s.Services))

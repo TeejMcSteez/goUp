@@ -85,7 +85,7 @@ func main() {
 			Cors:   *cors,
 			Origin: origin,
 		}
-		if serverCreateErr := server.NewServer(db, sch, *serveReact, handler, hub, cfgStore).WithShareAddr(*shareAddr).WithAdminPassword(os.Getenv("GOUP_ADMIN_PASSWORD")).Start(); serverCreateErr != nil {
+		if serverCreateErr := server.NewServer(db, sch, *serveReact, handler, hub, cfgStore).WithShareAddr(*shareAddr).WithOIDC(cfgStore.Get().OIDC).Start(); serverCreateErr != nil {
 			log.Fatalf("Server failed to start: %v", serverCreateErr)
 		}
 		log.Println("Server started")

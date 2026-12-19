@@ -23,9 +23,9 @@ type Server struct {
 	// shareAddr, when set, serves only the read-only share link routes on
 	// a second address (see publicHandler).
 	shareAddr string
-	// adminPassword, when set, puts every admin route behind /login
-	// (see auth.go). Share links stay open.
-	adminPassword string
+	// oidc, when set, puts every admin route behind sign-in with an
+	// OpenID Connect provider (see auth.go). Share links stay open.
+	oidc *config.OIDCConfig
 }
 
 type GoupHandler struct {
@@ -62,9 +62,9 @@ func (s *Server) WithShareAddr(addr string) *Server {
 	return s
 }
 
-// WithAdminPassword turns on the admin login. Empty leaves it off.
-func (s *Server) WithAdminPassword(pw string) *Server {
-	s.adminPassword = pw
+// WithOIDC turns on admin sign-in through an OIDC provider. nil leaves it off.
+func (s *Server) WithOIDC(cfg *config.OIDCConfig) *Server {
+	s.oidc = cfg
 	return s
 }
 
@@ -120,15 +120,15 @@ func (s *Server) Start() error {
 	}
 
 	s.handler.next = http.DefaultServeMux
-	auth, err := newAdminAuth(s.adminPassword)
+	auth, err := newOIDCAuth(s.oidc)
 	if err != nil {
 		return err
 	}
 	if auth != nil {
 		s.handler.next = auth.wrap(http.DefaultServeMux)
-		slog.Info("Admin login enabled")
+		slog.Info("Admin sign-in through OIDC enabled", "issuer", s.oidc.Issuer)
 	} else {
-		slog.Warn("Admin login disabled: anyone who can reach this port can change config (set GOUP_ADMIN_PASSWORD to require a login)")
+		slog.Warn("Admin sign-in disabled: anyone who can reach this port can change config (add an oidc block to the config to require sign-in)")
 	}
 
 	if s.shareAddr != "" {

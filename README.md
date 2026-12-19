@@ -179,9 +179,23 @@ The link is `http://<host>:8101/share/<token>/`. It shows Overview, Services and
 
 To put a share link on the internet, start GoUp with `-share-addr :8102` and expose only that port: it serves the share pages, their websocket and the built assets, and nothing else. Keep `:8101` on your LAN or tailnet.
 
-### Admin login (optional)
+### Admin sign-in with OIDC (optional)
 
-Set `GOUP_ADMIN_PASSWORD` to require a login for the admin UI and API on `:8101`. Share links, `/assets/` and `/health` stay open. Sessions last 7 days and are signed with a key made at startup, so a restart signs everyone out. After 5 wrong passwords in a minute, logins pause for a minute. Behind a reverse proxy, send `X-Forwarded-Proto: https` so the cookie is marked Secure.
+GoUp can hand admin sign-in to an OpenID Connect provider (Authentik, Keycloak, Authelia, Google and so on), the way Headscale does. GoUp never stores usernames or passwords: it verifies the provider's signed ID token, checks your allow lists and sets its own session cookie. Add an `oidc` block to `services.yml`:
+
+```yaml
+oidc:
+  issuer: https://auth.example.com/application/o/goup/
+  client_id: goup
+  client_secret_path: /run/secrets/goup_oidc   # or set GOUP_OIDC_CLIENT_SECRET; omit both for a public client
+  redirect_url: https://goup.example.com/oidc/callback
+  # scopes: [openid, profile, email]           # the default
+  allowed_users: [you@example.com]
+  # allowed_groups: [homelab-admins]
+  # allowed_domains: [example.com]
+```
+
+At least one `allowed_*` list is required, so a public provider can't let in every account it has. Email matches are ignored when the provider marks the email unverified. The flow uses PKCE, state and nonce. Sessions last 7 days and are signed with a key made at startup, so a restart signs everyone out. Share links, `/assets/` and `/health` never need a sign-in. `/logout` signs you out of GoUp. The `oidc` block is read at startup, so restart GoUp after changing it. Behind a reverse proxy, send `X-Forwarded-Proto: https` so cookies are marked Secure.
 
 ## Notifications
 

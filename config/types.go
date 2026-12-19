@@ -1,6 +1,9 @@
 package config
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 const GB = 1 * 1e9
 
@@ -18,6 +21,11 @@ type Config struct {
 	// Anyone holding a link's token can view live data and analytics but
 	// can't change config or trigger fetches.
 	ShareLinks []ShareLink `yaml:"share_links,omitempty"`
+
+	// OIDC hands admin sign-in to an external identity provider. When set,
+	// every admin route needs a session from that provider; GoUp never
+	// stores usernames or passwords. Read at startup only.
+	OIDC *OIDCConfig `yaml:"oidc,omitempty"`
 
 	// ConfigPath is the filesystem path this config was loaded from.
 	// Used internally for write-back operations; not serialized to YAML.
@@ -156,6 +164,38 @@ type ShareLink struct {
 	Name    string `yaml:"name" json:"name"`
 	Token   string `yaml:"token" json:"token"`
 	Created string `yaml:"created" json:"created"`
+}
+
+// OIDCConfig configures sign-in through an OpenID Connect provider
+// (Authentik, Keycloak, Authelia, Google...). At least one Allowed_* list
+// must be set, so a public provider can't let in every account it has.
+type OIDCConfig struct {
+	Issuer    string `yaml:"issuer"`
+	Client_ID string `yaml:"client_id"`
+	// Client_Secret_Path is a file holding the client secret, so the
+	// secret stays out of this file. GOUP_OIDC_CLIENT_SECRET overrides it.
+	// Leave both empty for a public client (PKCE only).
+	Client_Secret_Path string `yaml:"client_secret_path,omitempty"`
+	// Redirect_URL must match the provider's registered redirect URI and
+	// end in /oidc/callback, e.g. https://goup.example.com/oidc/callback.
+	Redirect_URL    string   `yaml:"redirect_url"`
+	Scopes          []string `yaml:"scopes,omitempty"`
+	Allowed_Users   []string `yaml:"allowed_users,omitempty"`
+	Allowed_Groups  []string `yaml:"allowed_groups,omitempty"`
+	Allowed_Domains []string `yaml:"allowed_domains,omitempty"`
+}
+
+// Clone deep-copies the OIDC settings (nil-safe).
+func (o *OIDCConfig) Clone() *OIDCConfig {
+	if o == nil {
+		return nil
+	}
+	n := *o
+	n.Scopes = slices.Clone(o.Scopes)
+	n.Allowed_Users = slices.Clone(o.Allowed_Users)
+	n.Allowed_Groups = slices.Clone(o.Allowed_Groups)
+	n.Allowed_Domains = slices.Clone(o.Allowed_Domains)
+	return &n
 }
 
 // Schedule state persisted to config
