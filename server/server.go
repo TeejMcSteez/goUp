@@ -23,6 +23,9 @@ type Server struct {
 	// shareAddr, when set, serves only the read-only share link routes on
 	// a second address (see publicHandler).
 	shareAddr string
+	// adminPassword, when set, puts every admin route behind /login
+	// (see auth.go). Share links stay open.
+	adminPassword string
 }
 
 type GoupHandler struct {
@@ -56,6 +59,12 @@ func NewServer(db *sql.DB, scd *scheduler.Scheduler, serveUi bool, handler GoupH
 // has no admin UI or config routes.
 func (s *Server) WithShareAddr(addr string) *Server {
 	s.shareAddr = addr
+	return s
+}
+
+// WithAdminPassword turns on the admin login. Empty leaves it off.
+func (s *Server) WithAdminPassword(pw string) *Server {
+	s.adminPassword = pw
 	return s
 }
 
@@ -111,6 +120,16 @@ func (s *Server) Start() error {
 	}
 
 	s.handler.next = http.DefaultServeMux
+	auth, err := newAdminAuth(s.adminPassword)
+	if err != nil {
+		return err
+	}
+	if auth != nil {
+		s.handler.next = auth.wrap(http.DefaultServeMux)
+		slog.Info("Admin login enabled")
+	} else {
+		slog.Warn("Admin login disabled: anyone who can reach this port can change config (set GOUP_ADMIN_PASSWORD to require a login)")
+	}
 
 	if s.shareAddr != "" {
 		public, err := s.publicHandler()

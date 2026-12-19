@@ -177,7 +177,11 @@ share_links:
 
 The link is `http://<host>:8101/share/<token>/`. It shows Overview, Services and Analytics live, with no Settings tab and no manual refresh. Its websocket refuses `fire` and `ServiceUpsert`, hides API response bodies, and drops viewers as soon as the link is revoked.
 
-The admin UI on `:8101` still has no login. To put a share link on the internet without exposing it, start GoUp with `-share-addr :8102` and expose only that port: it serves the share pages, their websocket and the built assets, and nothing else.
+To put a share link on the internet, start GoUp with `-share-addr :8102` and expose only that port: it serves the share pages, their websocket and the built assets, and nothing else. Keep `:8101` on your LAN or tailnet.
+
+### Admin login (optional)
+
+Set `GOUP_ADMIN_PASSWORD` to require a login for the admin UI and API on `:8101`. Share links, `/assets/` and `/health` stay open. Sessions last 7 days and are signed with a key made at startup, so a restart signs everyone out. After 5 wrong passwords in a minute, logins pause for a minute. Behind a reverse proxy, send `X-Forwarded-Proto: https` so the cookie is marked Secure.
 
 ## Notifications
 
