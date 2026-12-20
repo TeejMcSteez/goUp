@@ -32,7 +32,12 @@ func main() {
 	origin := flag.String("origin", "*", "Sets allowed origin\nDefault is \"*\"")
 	endpoint := flag.String("endpoint", "1.1.1.1:53", "Endpoint used to check hosts outbound network status\nDefault uses Cloudflares public DNS resolver")
 	backup := flag.Bool("backup", false, "Used to create a manual backup of the database")
+	httpTimeout := flag.Duration("httpTimeout", monitor.DefaultHTTPTimeout, "Total timeout for each service HTTP request (e.g. 30s)")
+	tlsTimeout := flag.Duration("tlsTimeout", monitor.DefaultTLSTimeout, "Timeout for the TLS handshake of each service request (e.g. 10s)")
 	flag.Parse()
+	if *httpTimeout <= 0 || *tlsTimeout <= 0 {
+		log.Fatalf("httpTimeout and tlsTimeout must be positive (got %s, %s)", *httpTimeout, *tlsTimeout)
+	}
 	if *getVersion {
 		log.Print("Build Version: " + utils.Version)
 		return
@@ -63,7 +68,7 @@ func main() {
 	// NewScheduler subscribes itself to schedule changes. The scanner reads
 	// endpoints from each cycle's config snapshot, so service changes need
 	// no subscriber.
-	sch := workers.NewScheduler(ctx, db, dis, cfgStore, hub, monitor.NewScanner(), *endpoint)
+	sch := workers.NewScheduler(ctx, db, dis, cfgStore, hub, monitor.NewScanner(*httpTimeout, *tlsTimeout), *endpoint)
 	// notify websocket client configuration has been updated
 	cfgStore.Subscribe(func(_, new *config.Config) {
 		hub.Broadcast([]byte(`{"message": "configuration updated"}`))
