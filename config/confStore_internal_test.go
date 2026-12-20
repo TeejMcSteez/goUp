@@ -117,6 +117,46 @@ func TestParseConfigJSONEscapes(t *testing.T) {
 	}
 }
 
+// Regression for #120: a JSON file using the API's key names (as returned
+// by GET /api/config) used to decode to an empty Config, which LoadFromFile
+// then wrote over the file. It must now fail and leave the file untouched.
+func TestLoadFromFileRejectsAPIKeyNames(t *testing.T) {
+	path := t.TempDir() + "/config.json"
+	orig := []byte(`{"Services": {"web": {"URL": "https://example.com"}}}`)
+	if err := os.WriteFile(path, orig, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewConfigStore(path)
+	if err := s.LoadFromFile(); err == nil {
+		t.Fatal("expected error for unknown keys, got nil")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(orig) {
+		t.Fatalf("config file was overwritten:\n%s", got)
+	}
+}
+
+func TestParseConfigRejectsUnknownYAMLKey(t *testing.T) {
+	if _, err := parseConfig("config.yaml", []byte("services: {}\nbogus: 1\n")); err == nil {
+		t.Fatal("expected error for unknown key in YAML")
+	}
+}
+
+func TestParseConfigEmptyFile(t *testing.T) {
+	for _, p := range []string{"config.yaml", "config.json"} {
+		data := []byte("")
+		if p == "config.json" {
+			data = []byte("{}")
+		}
+		if _, err := parseConfig(p, data); err != nil {
+			t.Errorf("%s: empty config rejected: %v", p, err)
+		}
+	}
+}
+
 func TestParseConfigRejectsYAMLInJSONFile(t *testing.T) {
 	if _, err := parseConfig("config.json", []byte("services: {}\n")); err == nil {
 		t.Fatal("expected error for YAML syntax in .json file")
