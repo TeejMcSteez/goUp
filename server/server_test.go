@@ -64,7 +64,7 @@ func setupTestEnv(t *testing.T) (*sql.DB, *scheduler.Scheduler, *server.Server, 
 
 	hub := server.NewHub()
 	go hub.Run()
-	scd := scheduler.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, hub, monitor.NewScanner(), "1.1.1.1:53")
+	scd := scheduler.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, hub, monitor.NewScanner(monitor.DefaultHTTPTimeout, monitor.DefaultTLSTimeout), "1.1.1.1:53")
 	srv := server.NewServer(db, scd, true, server.GoupHandler{}, hub, cfgStore)
 
 	cleanup := func() {
@@ -402,7 +402,7 @@ func setupTestEnvWithConfig(t *testing.T) (*sql.DB, *scheduler.Scheduler, *serve
 
 	hub := server.NewHub()
 	go hub.Run()
-	scd := scheduler.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, hub, monitor.NewScanner(), "1.1.1.1:53")
+	scd := scheduler.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, hub, monitor.NewScanner(monitor.DefaultHTTPTimeout, monitor.DefaultTLSTimeout), "1.1.1.1:53")
 	srv := server.NewServer(db, scd, true, server.GoupHandler{}, hub, cfgStore)
 
 	cleanup := func() {

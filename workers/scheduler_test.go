@@ -64,7 +64,7 @@ func newTestScheduler(t *testing.T) *workers.Scheduler {
 	t.Helper()
 	var db *sql.DB
 	cfgStore := newTestStoreYAML(t, "schedule:\n  span: 60\n  interval: minutes\n")
-	s := workers.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, nil, monitor.NewScanner(), "1.1.1.1:53")
+	s := workers.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, nil, monitor.NewScanner(monitor.DefaultHTTPTimeout, monitor.DefaultTLSTimeout), "1.1.1.1:53")
 	return s
 }
 
@@ -292,7 +292,7 @@ func TestSchedulerFireSkipsOverlappingFetch(t *testing.T) {
 	defer slog.SetDefault(prevLogger)
 
 	cfgStore := newTestStore(t, cfg)
-	s := workers.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, nil, monitor.NewScanner(), "1.1.1.1:53")
+	s := workers.NewScheduler(t.Context(), db, triggers.NewDispatcher(cfgStore), cfgStore, nil, monitor.NewScanner(monitor.DefaultHTTPTimeout, monitor.DefaultTLSTimeout), "1.1.1.1:53")
 	defer s.Stop()
 
 	// Fire() blocks on the unbuffered s.fire channel until the select loop

@@ -82,7 +82,7 @@ func TestGetServiceDataSkipsInactive(t *testing.T) {
 		"on":  {URL: server.URL},
 		"off": {URL: server.URL + "/off", Active: &inactive},
 	}}
-	svcResponse, err := monitor.NewScanner().GetServiceData(cfg)
+	svcResponse, err := monitor.NewScanner(monitor.DefaultHTTPTimeout, monitor.DefaultTLSTimeout).GetServiceData(cfg)
 	if err != nil {
 		t.Fatalf("GetServiceData returned an error: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestGetServiceData(t *testing.T) {
 		},
 	}
 
-	svcResponse, err := monitor.NewScanner().GetServiceData(cfg)
+	svcResponse, err := monitor.NewScanner(monitor.DefaultHTTPTimeout, monitor.DefaultTLSTimeout).GetServiceData(cfg)
 	if err != nil {
 		t.Fatalf("GetServiceData returned an error: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestGetServiceDataRetry(t *testing.T) {
 		},
 	}
 
-	svcResponse, err := monitor.NewScanner().GetServiceData(cfg)
+	svcResponse, err := monitor.NewScanner(monitor.DefaultHTTPTimeout, monitor.DefaultTLSTimeout).GetServiceData(cfg)
 	if err != nil {
 		t.Fatalf("GetServiceData returned an error: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestGetServiceDataValidResponses(t *testing.T) {
 	// which one the endpoint returns on a particular fetch.
 	for _, code := range []int{http.StatusOK, http.StatusCreated, http.StatusNoContent, http.StatusMovedPermanently, http.StatusFound} {
 		statusCode = code
-		svcResponse, err := monitor.NewScanner().GetServiceData(cfg)
+		svcResponse, err := monitor.NewScanner(monitor.DefaultHTTPTimeout, monitor.DefaultTLSTimeout).GetServiceData(cfg)
 		if err != nil {
 			t.Fatalf("GetServiceData returned an error for status %d: %v", code, err)
 		}
@@ -228,7 +228,7 @@ func TestGetServiceDataValidResponses(t *testing.T) {
 
 	// A response outside the configured list must be flagged as down.
 	statusCode = http.StatusInternalServerError
-	svcResponse, err := monitor.NewScanner().GetServiceData(cfg)
+	svcResponse, err := monitor.NewScanner(monitor.DefaultHTTPTimeout, monitor.DefaultTLSTimeout).GetServiceData(cfg)
 	if err != nil {
 		t.Fatalf("GetServiceData returned an error: %v", err)
 	}
