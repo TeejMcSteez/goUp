@@ -206,3 +206,32 @@ func TestFetchOneHandlesInvalidURL(t *testing.T) {
 		t.Error("Expected ServiceHTTPResponse to contain the request error")
 	}
 }
+
+// Regression: setting TLSClientConfig turns off Go's automatic HTTP/2, so the
+// verifying transport must opt back in. The insecure one stays on HTTP/1.1.
+func TestTransportHTTP2(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+
+	for _, tc := range []struct {
+		insecure  bool
+		wantMajor int
+	}{{false, 2}, {true, 1}} {
+		tr := ts(DefaultTLSTimeout, tc.insecure)
+		tr.TLSClientConfig.RootCAs = pool
+		res, err := (&http.Client{Transport: tr, Timeout: DefaultHTTPTimeout}).Get(srv.URL)
+		if err != nil {
+			t.Fatalf("insecure=%v: %v", tc.insecure, err)
+		}
+		res.Body.Close()
+		if res.ProtoMajor != tc.wantMajor {
+			t.Errorf("insecure=%v: got HTTP/%d, want HTTP/%d", tc.insecure, res.ProtoMajor, tc.wantMajor)
+		}
+		tr.CloseIdleConnections()
+	}
+}
