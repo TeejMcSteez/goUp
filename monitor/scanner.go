@@ -13,6 +13,7 @@ import (
 	"goUp/utils"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -35,11 +36,17 @@ const (
 	DefaultTLSTimeout  = 10 * time.Second
 )
 
-// ts builds a pooled transport. tlsDur bounds the TLS handshake; insecure
-// disables certificate verification.
+// ts builds a pooled transport. tlsDur bounds the TCP dial and, separately,
+// the TLS handshake; insecure disables certificate verification.
+//
+// Setting TLSClientConfig disables Go's automatic HTTP/2, so the verifying
+// transport opts back in with ForceAttemptHTTP2. The insecure transport
+// stays on HTTP/1.1, as it was before TLSClientConfig was shared.
 func ts(tlsDur time.Duration, insecure bool) *http.Transport {
 	return &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         (&net.Dialer{Timeout: tlsDur, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:   !insecure,
 		IdleConnTimeout:     30 * time.Second,
 		MaxIdleConns:        10,
 		TLSHandshakeTimeout: tlsDur,
