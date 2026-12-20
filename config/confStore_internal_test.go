@@ -96,3 +96,29 @@ func TestReloadSkipsOwnWritesAndAppliesExternalEdits(t *testing.T) {
 		t.Error("invalid YAML replaced the published config")
 	}
 }
+
+// Regression for #120: legal JSON escapes that the YAML decoder rejects
+// (\/ and UTF-16 surrogate pairs, as written by Python's json.dumps).
+func TestParseConfigJSONEscapes(t *testing.T) {
+	data := []byte(`{"services": {"web": {"description": "a\/b 😀"}}}`)
+	cfg, err := parseConfig("config.json", data)
+	if err != nil {
+		t.Fatalf("parseConfig: %v", err)
+	}
+	svc, ok := cfg.Services["web"]
+	if !ok || svc.Description == nil {
+		t.Fatalf("service web/description missing: %+v", cfg.Services)
+	}
+	if got, want := *svc.Description, "a/b 😀"; got != want {
+		t.Fatalf("description = %q, want %q", got, want)
+	}
+	if svc.Name != "web" {
+		t.Fatalf("name = %q, want web", svc.Name)
+	}
+}
+
+func TestParseConfigRejectsYAMLInJSONFile(t *testing.T) {
+	if _, err := parseConfig("config.json", []byte("services: {}\n")); err == nil {
+		t.Fatal("expected error for YAML syntax in .json file")
+	}
+}
