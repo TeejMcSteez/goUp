@@ -127,7 +127,7 @@ func TestFetchOneHandlesRequestErrorWithoutRetries(t *testing.T) {
 
 	svc := config.Service{Name: "unreachable-service", URL: url}
 
-	sd, status := NewScanner().fetchOne(svc)
+	sd, status := NewScanner(DefaultHTTPTimeout, DefaultTLSTimeout).fetchOne(svc)
 
 	if sd.ServiceName != "unreachable-service" {
 		t.Errorf("Expected ServiceName to be set, got %q", sd.ServiceName)
@@ -201,7 +201,7 @@ func TestCheckTlsPopulatesStatus(t *testing.T) {
 // A URL http.NewRequest rejects used to leave req nil and panic on
 // req.Header.Add; it must come back as a failed fetch instead.
 func TestFetchOneHandlesInvalidURL(t *testing.T) {
-	sd, _ := NewScanner().fetchOne(config.Service{Name: "bad-url", URL: "http://bad host/"})
+	sd, _ := NewScanner(DefaultHTTPTimeout, DefaultTLSTimeout).fetchOne(config.Service{Name: "bad-url", URL: "http://bad host/"})
 	if sd.ServiceHTTPResponse == "" {
 		t.Error("Expected ServiceHTTPResponse to contain the request error")
 	}

@@ -43,7 +43,7 @@ func TestStress(t *testing.T) {
 	cfg := &config.Config{Services: cfgServices}
 
 	start := time.Now()
-	resp, err := monitor.NewScanner().GetServiceData(cfg)
+	resp, err := monitor.NewScanner(monitor.DefaultHTTPTimeout, monitor.DefaultTLSTimeout).GetServiceData(cfg)
 	elapsed := time.Since(start)
 
 	if err != nil {
