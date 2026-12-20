@@ -1,9 +1,12 @@
 package config
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -93,8 +96,16 @@ func parseConfig(path string, data []byte) (*Config, error) {
 			return nil, fmt.Errorf("parsing %s: %w", path, err)
 		}
 	}
+	// KnownFields rejects unrecognised keys instead of silently dropping
+	// them. Without it a file written with the API's key names (Services,
+	// URL, ... as GET /api/config returns them) decodes to an empty Config,
+	// which LoadFromFile would then persist over the user's file.
 	cfg := new(Config)
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
+		// io.EOF = empty document; keep yaml.Unmarshal's behaviour of
+		// treating it as an empty config.
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	cfg.ConfigPath = path
