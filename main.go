@@ -38,6 +38,9 @@ func main() {
 	if *httpTimeout <= 0 || *tlsTimeout <= 0 {
 		log.Fatalf("httpTimeout and tlsTimeout must be positive (got %s, %s)", *httpTimeout, *tlsTimeout)
 	}
+	if *tlsTimeout >= *httpTimeout {
+		log.Fatalf("tlsTimeout (%s) must be shorter than httpTimeout (%s)", *tlsTimeout, *httpTimeout)
+	}
 	if *getVersion {
 		log.Print("Build Version: " + utils.Version)
 		return
