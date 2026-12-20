@@ -72,17 +72,26 @@ func configFormat(path string) (string, error) {
 // snake_case keys from the `yaml` struct tags (db_path, home_assistant,
 // backoff, ...). The `json` tags can't be used for this because they define
 // the HTTP API contract with the frontend (Go field names like Mqtt_broker,
-// Backoff_Period) and must stay as they are. JSON is valid YAML, so
-// yaml.Unmarshal reads it directly using the yaml tags.
+// Backoff_Period) and must stay as they are.
+//
+// JSON is not fed to yaml.Unmarshal directly: the YAML decoder rejects some
+// legal JSON escapes (`\/`, and UTF-16 surrogate pairs such as
+// `😀`, both emitted by Python's json.dumps by default). Instead
+// the JSON is parsed with encoding/json into a generic value, re-encoded as
+// YAML, and that YAML is decoded into Config so the yaml tags still apply.
 func parseConfig(path string, data []byte) (*Config, error) {
 	format, err := configFormat(path)
 	if err != nil {
 		return nil, err
 	}
-	// The YAML decoder would also accept YAML syntax inside a .json file;
-	// reject that up front so a .json config is always real JSON.
-	if format == "json" && !json.Valid(data) {
-		return nil, fmt.Errorf("parsing %s: file is not valid JSON", path)
+	if format == "json" {
+		var generic any
+		if err := json.Unmarshal(data, &generic); err != nil {
+			return nil, fmt.Errorf("parsing %s: file is not valid JSON: %w", path, err)
+		}
+		if data, err = yaml.Marshal(generic); err != nil {
+			return nil, fmt.Errorf("parsing %s: %w", path, err)
+		}
 	}
 	cfg := new(Config)
 	if err := yaml.Unmarshal(data, cfg); err != nil {
