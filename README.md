@@ -57,7 +57,8 @@ Services are defined by their name, URL, and optional fields. Only `db_path`, th
 | `api_url` | Secondary endpoint to query for API-level health |
 | `api_key` | Bearer token sent with `api_url` requests |
 | `valid_responses` | List of HTTP status codes considered healthy (default: `["200"]`) |
-| `retry` | Number of times to retry a failed request before triggering |
+| `retry` | Number of times to retry a failed request within one scan, with a 2 second pause before each retry |
+| `alert_after` | Number of scans in a row the service must fail before triggers fire (default: `2`, so a stall that clears by the next scan doesn't alert; set `1` to alert on the first failed scan) |
 | `active` | Tells the program whether the service is currently being monitored |
 | `skip_insecure` | Skips TLS certificate verification for this service (e.g. self-signed or hostname-mismatched certs) |
 
@@ -119,6 +120,7 @@ services:
     api_key: "<token>"
     valid_responses: ["200", "201"]
     retry: 2
+    alert_after: 2 # Alert once two scans in a row fail (the default)
     active: null # Can be true or null for active monitoring
 
   truenas:

@@ -133,10 +133,29 @@ type Service struct {
 	API_KEY         *string   `yaml:"api_key" json:"API_KEY,omitempty"`
 	Valid_Responses *[]string `yaml:"valid_responses" json:"Valid_Responses,omitempty"`
 	Retry_Requests  *int      `yaml:"retry" json:"Retry_Requests,omitempty"`
+	// Alert_After is how many scans in a row must find the service down
+	// before an alert is sent. nil means DefaultAlertAfter.
+	Alert_After *int `yaml:"alert_after" json:"Alert_After,omitempty"`
 	// Active is a *bool so an unset value (nil) can default to true,
 	// distinct from an explicit `active: false`.
 	Active       *bool `yaml:"active" json:"Active,omitempty"`
 	SkipInsecure *bool `yaml:"skip_insecure" json:"SkipInsecure,omitempty"`
+}
+
+// DefaultAlertAfter is the number of consecutive failed scans needed
+// before a service with no alert_after setting raises an alert. Two means
+// a single stall that clears by the next scan never alerts, while a real
+// outage alerts one scan interval later.
+const DefaultAlertAfter = 2
+
+// AlertAfter returns how many consecutive failed scans must pass before the
+// service alerts: Alert_After when set, DefaultAlertAfter otherwise. Values
+// below 1 count as 1 (alert on the first failure).
+func (s Service) AlertAfter() int {
+	if s.Alert_After == nil {
+		return DefaultAlertAfter
+	}
+	return max(*s.Alert_After, 1)
 }
 
 // IsActive reports whether the service should be actively monitored.

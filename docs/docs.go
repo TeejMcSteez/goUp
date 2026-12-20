@@ -1678,6 +1678,10 @@ const docTemplate = `{
                     "description": "Active is a *bool so an unset value (nil) can default to true,\ndistinct from an explicit ` + "`" + `active: false` + "`" + `.",
                     "type": "boolean"
                 },
+                "Alert_After": {
+                    "description": "Alert_After is how many scans in a row must find the service down\nbefore an alert is sent. nil means DefaultAlertAfter.",
+                    "type": "integer"
+                },
                 "Description": {
                     "type": "string"
                 },

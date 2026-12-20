@@ -9,6 +9,7 @@ interface ServiceFormData {
   API_Key: string;
   Valid_Responses: string;
   Retry_Requests: string;
+  Alert_After: string;
 }
 
 // Comma-separated list of HTTP status codes (100-599), e.g. "200, 201, 204"
@@ -42,6 +43,7 @@ export default function ServiceForm({ initial, onSubmit, onCancel, submitLabel }
       ...(form.API_URL && form.API_Key && { API_Key: form.API_Key }),
       ...(validResponses?.length && { Valid_Responses: validResponses }),
       ...(form.Retry_Requests && { Retry_Requests: parseInt(form.Retry_Requests) }),
+      ...(form.Alert_After && { Alert_After: parseInt(form.Alert_After) }),
     });
   };
 
@@ -83,6 +85,10 @@ export default function ServiceForm({ initial, onSubmit, onCancel, submitLabel }
         <label className="flex flex-col gap-1 text-[0.85rem] font-medium text-muted">
           Retries (optional)
           <input className={inputClass} type="number" min="0" value={form.Retry_Requests} onChange={set("Retry_Requests")} placeholder="3" />
+        </label>
+        <label className="flex flex-col gap-1 text-[0.85rem] font-medium text-muted">
+          Alert after failed scans (optional)
+          <input className={inputClass} type="number" min="1" value={form.Alert_After} onChange={set("Alert_After")} placeholder="2" title="Scans in a row the service must fail before an alert is sent (default 2)" />
         </label>
       </div>
       <div className="flex gap-2 flex-wrap">

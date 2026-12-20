@@ -70,6 +70,8 @@ export default function BulkEditPanel({ services, onSave, onCancel }: BulkEditPa
           ...(validResponses?.length ? { Valid_Responses: validResponses } : { Valid_Responses: undefined }),
           ...(row.Retry_Requests !== "" ? { Retry_Requests: parseInt(row.Retry_Requests) } : { Retry_Requests: undefined }),
           Active: services[row.key]?.Active,
+          // not a column here; carry it over so a bulk save keeps it
+          Alert_After: services[row.key]?.Alert_After,
           SkipInsecure: row.SkipInsecure,
         } as Partial<ServiceConfig>,
       };

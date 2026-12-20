@@ -13,6 +13,7 @@ import (
 	"goUp/utils"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -29,23 +30,67 @@ func (e *NoServiceEndpointsError) Error() string {
 	return e.Message
 }
 
-var transport = &http.Transport{
-	IdleConnTimeout: 30 * time.Second,
-	MaxIdleConns:    10,
+// transportTimeouts bounds each phase of a check so a stall fails in the
+// phase where it happened and the error says which one ("dial tcp ... i/o
+// timeout", "TLS handshake timeout", or "Client.Timeout exceeded while
+// awaiting headers") instead of every stall waiting out the client timeout.
+type transportTimeouts struct {
+	dial         time.Duration // TCP connect
+	tlsHandshake time.Duration
+	// HTTP/2 health checks: after pingAfter with no frames from the server
+	// a PING is sent, and the connection is closed if no reply arrives
+	// within pingTimeout. Go sends no pings by default, so a connection
+	// that died quietly between scans (NAT or tunnel path change, peer
+	// restart) would otherwise be reused and hang the next check.
+	pingAfter   time.Duration
+	pingTimeout time.Duration
 }
-var insecureTransport = &http.Transport{
-	IdleConnTimeout: 30 * time.Second,
-	MaxIdleConns:    10,
-	TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+
+var defaultTimeouts = transportTimeouts{
+	dial:         10 * time.Second,
+	tlsHandshake: 10 * time.Second,
+	pingAfter:    15 * time.Second,
+	pingTimeout:  5 * time.Second,
 }
+
+// clientTimeout caps a whole request, headers and body included.
+const clientTimeout = 30 * time.Second
+
+// newTransport builds the scanner's transport. A custom DialContext turns off
+// Go's automatic HTTP/2, so ForceAttemptHTTP2 keeps the verifying transport
+// on HTTP/2 as before; the insecure transport stays HTTP/1.1 as it always
+// was (setting TLSClientConfig had already turned HTTP/2 off for it).
+func newTransport(insecure bool, t transportTimeouts) *http.Transport {
+	tr := &http.Transport{
+		DialContext:         (&net.Dialer{Timeout: t.dial, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout: t.tlsHandshake,
+		IdleConnTimeout:     30 * time.Second,
+		MaxIdleConns:        10,
+		ForceAttemptHTTP2:   !insecure,
+		HTTP2: &http.HTTP2Config{
+			SendPingTimeout: t.pingAfter,
+			PingTimeout:     t.pingTimeout,
+		},
+	}
+	if insecure {
+		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	return tr
+}
+
 var httpClient = &http.Client{
-	Timeout:   30 * time.Second,
-	Transport: transport,
+	Timeout:   clientTimeout,
+	Transport: newTransport(false, defaultTimeouts),
 }
 var insecureHTTPClient = &http.Client{
-	Timeout:   30 * time.Second,
-	Transport: insecureTransport,
+	Timeout:   clientTimeout,
+	Transport: newTransport(true, defaultTimeouts),
 }
+
+// retryDelay is the pause before each retry, so a retry doesn't land on the
+// same brief stall (or the same dying connection) as the failed attempt.
+// A var so tests can shorten it.
+var retryDelay = 2 * time.Second
 
 // Scanner fetches the services in a config snapshot. It keeps no endpoint
 // state: every GetServiceData call derives the endpoint list from the cfg it
@@ -197,13 +242,15 @@ func (s *Scanner) do(endpoint config.Service) (*http.Response, error) {
 	return s.clientFor(endpoint).Do(req)
 }
 
-// ErrorRetry retries the fetch Retry_Requests times. With no retries
-// configured it returns initialErr unchanged.
+// ErrorRetry retries the fetch Retry_Requests times, pausing retryDelay
+// before each attempt. With no retries configured it returns initialErr
+// unchanged.
 func (s *Scanner) ErrorRetry(endpoint config.Service, initialErr error) (*http.Response, error) {
 	currentErr := initialErr
 	if endpoint.Retry_Requests != nil {
 		for range *endpoint.Retry_Requests {
-			slog.Warn("Error fetching endpoint, re-attempting GET request", "url", endpoint.URL, "error", currentErr)
+			slog.Warn("Error fetching endpoint, re-attempting GET request", "url", endpoint.URL, "error", currentErr, "after", retryDelay)
+			time.Sleep(retryDelay)
 			res, err := s.do(endpoint)
 			if err == nil {
 				return res, nil

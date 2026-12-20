@@ -13,6 +13,7 @@ interface ServiceFormData {
   API_Key: string;
   Valid_Responses: string;
   Retry_Requests: string;
+  Alert_After: string;
 }
 
 const EMPTY_FORM: ServiceFormData = {
@@ -23,6 +24,7 @@ const EMPTY_FORM: ServiceFormData = {
   API_Key: "",
   Valid_Responses: "",
   Retry_Requests: "",
+  Alert_After: "",
 };
 
 function svcToForm(svc: ServiceConfig): ServiceFormData {
@@ -35,6 +37,7 @@ function svcToForm(svc: ServiceConfig): ServiceFormData {
     Valid_Responses: svc.Valid_Responses?.join(", ") ?? "",
     Retry_Requests:
       svc.Retry_Requests != null ? String(svc.Retry_Requests) : "",
+    Alert_After: svc.Alert_After != null ? String(svc.Alert_After) : "",
   };
 }
 

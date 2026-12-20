@@ -48,6 +48,7 @@ export interface ServiceConfig {
   API_Key?: string;
   Valid_Responses?: string[];
   Retry_Requests?: number;
+  Alert_After?: number;
   Active?: boolean;
   SkipInsecure?: boolean;
 }

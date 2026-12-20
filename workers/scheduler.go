@@ -41,7 +41,8 @@ type Scheduler struct {
 	cfgStore   *config.ConfigStore
 	scanner    *monitor.Scanner
 	dispatcher *triggers.Dispatcher
-	endpoint   string // used for hostOnline check
+	misses     *monitor.MissTracker // consecutive failed scans per service
+	endpoint   string               // used for hostOnline check
 }
 
 type fetchResult struct {
@@ -138,6 +139,7 @@ func NewScheduler(ctx context.Context, db *sql.DB, dis *triggers.Dispatcher, cfg
 		cfgStore:   cfgStore,
 		scanner:    scanner,
 		dispatcher: dis,
+		misses:     monitor.NewMissTracker(),
 	}
 
 	// Any schedule change published to the store (API or hot reload) is
@@ -160,7 +162,10 @@ func (s *Scheduler) Reschedule(st config.ScheduleState) {
 	}
 }
 
-func hostOnline(ctx context.Context, endpoint string) bool {
+// hostOnline is a var so tests can stub the network probe.
+var hostOnline = probeHostOnline
+
+func probeHostOnline(ctx context.Context, endpoint string) bool {
 	d := net.Dialer{Timeout: 3 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", "1.1.1.1:53")
 	if err != nil {
@@ -240,18 +245,30 @@ func (s *Scheduler) runFetchCycle(ctx context.Context, db *sql.DB, cfgStore *con
 	if pub != nil {
 		broadcastLiveData(db, cfg, pub)
 	}
-	// Fire when services are down
-	if len(data.DownServices) > 0 {
+	// Fire only for services that have failed enough scans in a row
+	// (alert_after, default 2), so a stall that clears by the next scan
+	// is recorded in history but never alerts.
+	if confirmed := s.misses.Confirm(cfg, data.AllServices, data.DownServices); len(confirmed) > 0 {
 		if err := s.dispatcher.Send(ctx, triggers.Message{
 			Kind:     triggers.KindAlert,
 			Title:    "Services are down",
 			Body:     "",
-			Services: data.DownServices,
+			Services: confirmed,
 		}); err != nil {
 			slog.Error("error sending notification for failure", "ERROR", err)
 			return fetchResult{hasFailed: handleSendErr(err), offline: !hostOnline(ctx, s.endpoint), owedOffline: owedOffline}
 		}
 		return fetchResult{hasFailed: true, offline: false, owedOffline: owedOffline}
+	}
+	// Down but not yet confirmed: hold the alert, and hold any recovery
+	// notice too, since not everything is back up. hasFailed carries over
+	// so an earlier alert still gets its recovery notice later.
+	if len(data.DownServices) > 0 {
+		for _, d := range data.DownServices {
+			slog.Warn("service failed scan, waiting for confirmation before alerting",
+				"service", d.ServiceName, "failed_scans", s.misses.Misses(d.ServiceName), "response", d.ServiceHTTPResponse)
+		}
+		return fetchResult{hasFailed: wasFailed, offline: false, owedOffline: owedOffline}
 	}
 	// Only fires on past errors with no new failures
 	if wasFailed {

@@ -207,6 +207,7 @@ func (s Service) Clone() Service {
 	s.API_KEY = clonePtr(s.API_KEY)
 	s.Valid_Responses = cloneSlicePtr(s.Valid_Responses)
 	s.Retry_Requests = clonePtr(s.Retry_Requests)
+	s.Alert_After = clonePtr(s.Alert_After)
 	s.Active = clonePtr(s.Active)
 	s.SkipInsecure = clonePtr(s.SkipInsecure)
 	return s
