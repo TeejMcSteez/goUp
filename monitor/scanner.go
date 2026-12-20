@@ -29,22 +29,31 @@ func (e *NoServiceEndpointsError) Error() string {
 	return e.Message
 }
 
-var transport = &http.Transport{
-	IdleConnTimeout: 30 * time.Second,
-	MaxIdleConns:    10,
+// Default timeouts, shared by main's flag defaults and tests.
+const (
+	DefaultHTTPTimeout = 30 * time.Second
+	DefaultTLSTimeout  = 10 * time.Second
+)
+
+// ts builds a pooled transport. tlsDur bounds the TLS handshake; insecure
+// disables certificate verification.
+func ts(tlsDur time.Duration, insecure bool) *http.Transport {
+	return &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		IdleConnTimeout:     30 * time.Second,
+		MaxIdleConns:        10,
+		TLSHandshakeTimeout: tlsDur,
+		TLSClientConfig:     &tls.Config{InsecureSkipVerify: insecure},
+	}
 }
-var insecureTransport = &http.Transport{
-	IdleConnTimeout: 30 * time.Second,
-	MaxIdleConns:    10,
-	TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-}
-var httpClient = &http.Client{
-	Timeout:   30 * time.Second,
-	Transport: transport,
-}
-var insecureHTTPClient = &http.Client{
-	Timeout:   30 * time.Second,
-	Transport: insecureTransport,
+
+// client builds an http.Client whose whole request (dial, TLS, headers,
+// body) is bounded by dur, on top of a transport from ts.
+func client(dur time.Duration, tlsDur time.Duration, insecure bool) *http.Client {
+	return &http.Client{
+		Timeout:   dur,
+		Transport: ts(tlsDur, insecure),
+	}
 }
 
 // Scanner fetches the services in a config snapshot. It keeps no endpoint
@@ -57,9 +66,10 @@ type Scanner struct {
 	insecure *http.Client
 }
 
-// NewScanner returns a Scanner using the shared pooled clients.
-func NewScanner() *Scanner {
-	return &Scanner{client: httpClient, insecure: insecureHTTPClient}
+// NewScanner returns a Scanner with a verifying and a non-verifying client.
+// httpDur is the total per-request timeout; tlsDur bounds the TLS handshake.
+func NewScanner(httpDur time.Duration, tlsDur time.Duration) *Scanner {
+	return &Scanner{client: client(httpDur, tlsDur, false), insecure: client(httpDur, tlsDur, true)}
 }
 
 // clientFor returns the http.Client appropriate for the endpoint's
