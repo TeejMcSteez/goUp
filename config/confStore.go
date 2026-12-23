@@ -298,8 +298,6 @@ func (s *Config) Clone() *Config {
 	n.Database_Max_Size = clonePtr(s.Database_Max_Size)
 	n.Persist_db = clonePtr(s.Persist_db)
 	n.Schedule = clonePtr(s.Schedule)
-	// ShareLink holds only strings, so copying the slice is a deep copy.
-	n.ShareLinks = slices.Clone(s.ShareLinks)
 
 	if s.Services != nil {
 		n.Services = make(map[string]Service, len(s.Services))

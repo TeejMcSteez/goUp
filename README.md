@@ -167,13 +167,9 @@ triggers:
 ```
 ## Share links (read-only, proof of concept)
 
-You can give someone a read-only link to the dashboard (issue #125). Create one under **Settings → Public Share Links**, or add it to `services.yml`:
+You can give someone a read-only link to the dashboard (issue #125). Create one under **Settings → Public Share Links**, or with `POST /api/share`.
 
-```yaml
-share_links:
-  - name: Family
-    token: <a long random string>
-```
+Share links live in their own SQLite database, `share.db` next to the monitoring database (change it with `-share-db`), so clearing or dropping the monitoring data never removes them. Revoking a link deletes its row. GoUp logs each link created, revoked and each viewer that connects, by name and a short ID, never the token.
 
 The link is `http://<host>:8101/share/<token>/`. It shows Overview, Services and Analytics live, with no Settings tab and no manual refresh. Its websocket refuses `fire` and `ServiceUpsert`, hides API response bodies, and drops viewers as soon as the link is revoked.
 

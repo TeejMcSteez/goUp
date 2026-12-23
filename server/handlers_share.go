@@ -2,7 +2,8 @@ package server
 
 import (
 	"encoding/json"
-	"goUp/config"
+	"errors"
+	"goUp/share"
 	"goUp/types"
 	"io/fs"
 	"log/slog"
@@ -16,30 +17,36 @@ import (
 // /share/ prefix and switches to a read-only mode (Overview, Services and
 // Analytics only, no refresh or settings). Its data comes from
 // /share/<token>/ws, a websocket that only answers read requests and strips
-// API response bodies. The token is checked on connect and again on every
-// message, so revoking a link cuts off viewers that are already connected.
+// API response bodies. Links live in their own database (package share). The
+// token is checked on connect and again on every message, so revoking a link
+// (which deletes its row) cuts off viewers that are already connected.
 
-// shareLinkRequest is the body of POST /api/config/share.
+// shareLinkRequest is the body of POST /api/share.
 type shareLinkRequest struct {
 	Name string `json:"name"`
 }
 
 // @Summary List, create or revoke read-only share links
 // @Description GET lists links. POST {"name": "..."} creates one and returns it.
-// @Description DELETE ?token=... revokes one.
-// @Tags config
+// @Description DELETE ?token=... revokes one, deleting it from the share link database.
+// @Tags share
 // @Produce json
-// @Success 200 {array} config.ShareLink
+// @Success 200 {array} share.Link
 // @Failure 400 {string} string "bad request"
 // @Failure 500 {string} string "internal server error"
-// @Router /api/config/share [get]
-func (s *Server) ConfigShareApi(w http.ResponseWriter, req *http.Request) {
+// @Router /api/share [get]
+func (s *Server) ShareApi(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	if s.shares == nil {
+		http.Error(w, "share links are not enabled", http.StatusNotFound)
+		return
+	}
 	switch req.Method {
 	case http.MethodGet:
-		links := s.cfgStore.Get().ShareLinks
-		if links == nil {
-			links = []config.ShareLink{}
+		links, err := s.shares.List(req.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
 		}
 		if err := json.NewEncoder(w).Encode(links); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -53,16 +60,12 @@ func (s *Server) ConfigShareApi(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 		}
-		var created config.ShareLink
-		if err := s.cfgStore.Update(func(c *config.Config) error {
-			link, err := config.AddShareLink(c, body.Name)
-			created = link
-			return err
-		}); err != nil {
+		link, err := s.shares.Create(req.Context(), body.Name)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := json.NewEncoder(w).Encode(created); err != nil {
+		if err := json.NewEncoder(w).Encode(link); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	case http.MethodDelete:
@@ -71,10 +74,12 @@ func (s *Server) ConfigShareApi(w http.ResponseWriter, req *http.Request) {
 			http.Error(w, "missing required query parameter: token", http.StatusBadRequest)
 			return
 		}
-		if err := s.cfgStore.Update(func(c *config.Config) error {
-			return config.RemoveShareLink(c, tok)
-		}); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if _, err := s.shares.Revoke(req.Context(), tok); err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, share.ErrNotFound) {
+				status = http.StatusNotFound
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 		writeOK(w)
@@ -95,7 +100,8 @@ func splitSharePath(p string) (token, rest string) {
 // tokens get a plain 404 so a guessed URL looks like nothing is there.
 func (s *Server) ShareRoute(w http.ResponseWriter, req *http.Request) {
 	token, rest := splitSharePath(req.URL.Path)
-	if !config.ValidShareToken(s.cfgStore.Get(), token) {
+	link, ok := s.shares.Lookup(req.Context(), token)
+	if !ok {
 		http.NotFound(w, req)
 		return
 	}
@@ -106,6 +112,7 @@ func (s *Server) ShareRoute(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	if rest == "ws" {
+		slog.Info("share link viewer connected", "name", link.Name, "id", share.LogID(token), "remote", req.RemoteAddr)
 		s.serveWs(w, req, token)
 		return
 	}

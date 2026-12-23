@@ -14,6 +14,7 @@ import (
 	"goUp/config"
 	"goUp/monitor"
 	"goUp/server"
+	"goUp/share"
 	"goUp/store"
 	"goUp/triggers"
 	"goUp/utils"
@@ -21,6 +22,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 )
 
@@ -32,6 +34,7 @@ func main() {
 	origin := flag.String("origin", "*", "Sets allowed origin\nDefault is \"*\"")
 	endpoint := flag.String("endpoint", "1.1.1.1:53", "Endpoint used to check hosts outbound network status\nDefault uses Cloudflares public DNS resolver")
 	backup := flag.Bool("backup", false, "Used to create a manual backup of the database")
+	shareDB := flag.String("share-db", "", "Path to the share link database\nDefault is share.db next to the monitoring database")
 	shareAddr := flag.String("share-addr", "", "Optional address (e.g. \":8102\") that serves only read-only share links\nExpose this one publicly and keep :8101 on your LAN")
 	flag.Parse()
 	if *getVersion {
@@ -54,6 +57,21 @@ func main() {
 		}
 		return
 	}
+	// Share links get their own database so clearing or dropping the
+	// monitoring database never takes them with it.
+	sharePath := *shareDB
+	if sharePath == "" {
+		sharePath = filepath.Join(filepath.Dir(*cfgStore.Get().Database_Location), "share.db")
+	}
+	shares, err := share.Open(sharePath)
+	if err != nil {
+		log.Fatalf("failed to open share link database %s: %v", sharePath, err)
+	}
+	defer func() {
+		if err := shares.Close(); err != nil {
+			log.Printf("error closing share link database: %v", err)
+		}
+	}()
 	dis := triggers.NewDispatcher(cfgStore)
 	// listening for SIGINT (Ctrl+C) and SIGTERM
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -85,7 +103,7 @@ func main() {
 			Cors:   *cors,
 			Origin: origin,
 		}
-		if serverCreateErr := server.NewServer(db, sch, *serveReact, handler, hub, cfgStore).WithShareAddr(*shareAddr).Start(); serverCreateErr != nil {
+		if serverCreateErr := server.NewServer(db, sch, *serveReact, handler, hub, cfgStore).WithShares(shares).WithShareAddr(*shareAddr).Start(); serverCreateErr != nil {
 			log.Fatalf("Server failed to start: %v", serverCreateErr)
 		}
 		log.Println("Server started")

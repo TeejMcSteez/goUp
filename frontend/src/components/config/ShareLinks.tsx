@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import StatusMessage from "./StatusMessage";
 import { shareUrl } from "../../lib/share";
 
-// Mirrors config.ShareLink in config/types.go.
+// Mirrors share.Link in share/store.go.
 interface ShareLink {
   name: string;
   token: string;
@@ -20,7 +20,7 @@ export default function ShareLinks() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/config/share");
+      const res = await fetch("/api/share");
       if (!res.ok) throw new Error(await res.text());
       setLinks(await res.json());
     } catch (err) {
@@ -35,7 +35,7 @@ export default function ShareLinks() {
 
   const create = async () => {
     try {
-      const res = await fetch("/api/config/share", {
+      const res = await fetch("/api/share", {
         method: "POST",
         body: JSON.stringify({ name }),
       });
@@ -51,7 +51,7 @@ export default function ShareLinks() {
   const revoke = async (link: ShareLink) => {
     if (!window.confirm(`Revoke "${link.name}"? Anyone using it loses access right away.`)) return;
     try {
-      const res = await fetch(`/api/config/share?token=${encodeURIComponent(link.token)}`, {
+      const res = await fetch(`/api/share?token=${encodeURIComponent(link.token)}`, {
         method: "DELETE",
       });
       if (!res.ok) throw new Error(await res.text());

@@ -5,6 +5,7 @@ import (
 	"embed"
 	"goUp/config"
 	_ "goUp/docs"
+	"goUp/share"
 	scheduler "goUp/workers"
 	"io/fs"
 	"log/slog"
@@ -23,6 +24,8 @@ type Server struct {
 	// shareAddr, when set, serves only the read-only share link routes on
 	// a second address (see publicHandler).
 	shareAddr string
+	// shares is the share link database; nil turns share links off.
+	shares *share.Store
 }
 
 type GoupHandler struct {
@@ -50,6 +53,12 @@ var content embed.FS
 // Returns a new server instance
 func NewServer(db *sql.DB, scd *scheduler.Scheduler, serveUi bool, handler GoupHandler, hub *Hub, cfgStore *config.ConfigStore) *Server {
 	return &Server{db: db, scd: scd, serveUi: serveUi, handler: &handler, hub: hub, cfgStore: cfgStore}
+}
+
+// WithShares enables read-only share links backed by store.
+func (s *Server) WithShares(store *share.Store) *Server {
+	s.shares = store
+	return s
 }
 
 // WithShareAddr also serves read-only share links on addr, a listener that
@@ -100,7 +109,7 @@ func (s *Server) Start() error {
 		"/api/config/discord":        s.ConfigDiscordApi,
 		"/api/config/backoff":        s.ConfigBackoffApi,
 		"/api/config/size":           s.ConfigDatabaseApi,
-		"/api/config/share":          s.ConfigShareApi,
+		"/api/share":                 s.ShareApi,
 		"/share/":                    s.ShareRoute,
 		"/swagger/":                  httpSwagger.WrapHandler,
 		"/ws":                        s.handleWs,

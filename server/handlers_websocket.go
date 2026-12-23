@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"goUp/config"
 	"goUp/monitor"
+	"goUp/share"
 	"goUp/store"
 	"goUp/types"
 	"goUp/utils"
@@ -38,6 +40,7 @@ type wsConn struct {
 	// shareToken is set for read-only share link viewers (issue #125).
 	// Empty means a normal, fully trusted dashboard connection.
 	shareToken string
+	shares     *share.Store
 }
 
 // readOnly reports whether this connection came in through a share link.
@@ -46,7 +49,7 @@ func (ws *wsConn) readOnly() bool { return ws.shareToken != "" }
 // shareRevoked reports whether a share link connection's token has been
 // removed from config since it connected.
 func (ws *wsConn) shareRevoked() bool {
-	return ws.readOnly() && !config.ValidShareToken(ws.cfgStore.Get(), ws.shareToken)
+	return ws.readOnly() && !ws.shares.Valid(context.Background(), ws.shareToken)
 }
 
 // Hub owns the set of connected wsConns and is the only goroutine that
@@ -143,7 +146,7 @@ func (s *Server) serveWs(w http.ResponseWriter, req *http.Request, shareToken st
 		slog.Error("websocket handler error", "error", err)
 		return
 	}
-	wsConn := &wsConn{db: s.db, cfgStore: s.cfgStore, conn: conn, done: make(chan struct{}), send: make(chan []byte, 16), reply: make(chan outMsg, 16), hub: s.hub, scd: s.scd, shareToken: shareToken}
+	wsConn := &wsConn{db: s.db, cfgStore: s.cfgStore, conn: conn, done: make(chan struct{}), send: make(chan []byte, 16), reply: make(chan outMsg, 16), hub: s.hub, scd: s.scd, shareToken: shareToken, shares: s.shares}
 	// Seed the client with the current services/status/TLS state read
 	// straight from the DB, so it has data before the next fetch cycle
 	// broadcasts. Queued before register so it's always the first message
