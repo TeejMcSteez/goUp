@@ -92,7 +92,7 @@ func main() {
 			Cors:   *cors,
 			Origin: origin,
 		}
-		if serverCreateErr := server.NewServer(db, sch, *serveReact, handler, hub, cfgStore).Start(); serverCreateErr != nil {
+		if serverCreateErr := server.NewServer(db, sch, true, *serveReact, handler, hub, cfgStore).Start(); serverCreateErr != nil {
 			log.Fatalf("Server failed to start: %v", serverCreateErr)
 		}
 		log.Println("Server started")

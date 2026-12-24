@@ -14,12 +14,13 @@ import (
 )
 
 type Server struct {
-	db       *sql.DB
-	cfgStore *config.ConfigStore
-	scd      *scheduler.Scheduler
-	serveUi  bool
-	handler  *GoupHandler
-	hub      *Hub
+	db        *sql.DB
+	cfgStore  *config.ConfigStore
+	scd       *scheduler.Scheduler
+	serveUi   bool
+	serveAuth bool
+	handler   *GoupHandler
+	hub       *Hub
 }
 
 type GoupHandler struct {
@@ -45,8 +46,8 @@ func (g *GoupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 var content embed.FS
 
 // Returns a new server instance
-func NewServer(db *sql.DB, scd *scheduler.Scheduler, serveUi bool, handler GoupHandler, hub *Hub, cfgStore *config.ConfigStore) *Server {
-	return &Server{db: db, scd: scd, serveUi: serveUi, handler: &handler, hub: hub, cfgStore: cfgStore}
+func NewServer(db *sql.DB, scd *scheduler.Scheduler, serveAuth bool, serveUi bool, handler GoupHandler, hub *Hub, cfgStore *config.ConfigStore) *Server {
+	return &Server{db: db, scd: scd, serveAuth: serveAuth, serveUi: serveUi, handler: &handler, hub: hub, cfgStore: cfgStore}
 }
 
 // Starts server with all handler functions
@@ -92,6 +93,19 @@ func (s *Server) Start() error {
 		"/api/config/size":           s.ConfigDatabaseApi,
 		"/swagger/":                  httpSwagger.WrapHandler,
 		"/ws":                        s.handleWs,
+	}
+
+	// gate handlers with auth middleware
+	if s.serveAuth {
+		wa := &WebAuthn{
+			Origins:     nil,
+			SessionData: nil,
+		}
+		if err := wa.Start(handlers); err != nil {
+			return err
+		}
+		// return after auth server is setup never starting non-authenticated server
+		return nil
 	}
 
 	for url, handler := range handlers {
