@@ -23,6 +23,27 @@ CREATE TABLE IF NOT EXISTS tls_status (
     "last_checked" TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+    "handle" BLOB NOT NULL UNIQUE, -- random WebAuthn user handle
+    "name" TEXT NOT NULL,
+    "created_at" INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_credentials (
+    "id" BLOB PRIMARY KEY, -- WebAuthn credential ID
+    "user_id" INTEGER NOT NULL REFERENCES users(id),
+    "data" TEXT NOT NULL -- webauthn.Credential as json
+);
+
+CREATE TABLE IF NOT EXISTS referrals (
+    "token_hash" TEXT PRIMARY KEY, -- sha256 of the token, which is never stored
+    "created_by" INTEGER REFERENCES users(id), -- NULL for bootstrap and recovery links
+    "created_at" INTEGER NOT NULL,
+    "expires_at" INTEGER NOT NULL,
+    "used_at" INTEGER
+);
+
 CREATE INDEX IF NOT EXISTS idx_service_name_id
 	ON service_data(service_name, id);
 
