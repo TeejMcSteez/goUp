@@ -6,13 +6,18 @@ The frontend is built with [React](https://react.dev/) and [Vite](https://vite.d
 
 The entire frontend directory is embedded directly into the Go server using Go's [embed](https://pkg.go.dev/embed) package. 
 
-**READ BELOW**
+## Authentication
 
-This application does not include built-in authentication and is designed for use within a LAN or trusted networks:
-1. Developing authentication solutions was not a primary focus, as it falls outside the scope of this project's initial intent.
-2. The goal is to avoid imposing a specific authentication solution on users.
+Currently piloting forms of authentication with the current only option being passkey enrollment using software like [1Password](https://1password.com/) or [Bitwarden](https://bitwarden.com/) and/or with a physical security key like a [Yubikey](https://www.yubico.com/)
 
-Development focusing on security may arise but is not planned hence this warning
+Authentication is optional being specified at start with `-auth=<boolean>` 
+
+- `true` gates server API to users with a registered session validated via passkey using [go-webauthn](https://github.com/go-webauthn/webauthn)
+- `false` starts the server normally without registering authentication middleware allowing anyone admin access
+
+For passkey recovery use `cmd/recover/main.go` (in docker run `docker exec -it goup ./recover`) this will register a new one-time sign-up link from the command line without being logged into the server. Use this link to register a new passkey.
+
+This is currently still under testing/development so should **NOT** be taken as secure. 
 
 ## API
 
@@ -183,7 +188,7 @@ These are **subject to change**
 Requires:
 - Node package manager (npm, pnpm, yarn, or bun) 
 - [swag](https://github.com/swaggo/swag) CLI (`go install github.com/swaggo/swag/cmd/swag@latest`)
-- [sqlc](https://sqlc.dev/) CLI, v1.31.1 (`go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1`)
+- [sqlc](https://sqlc.dev/) CLI, v1.32.0 (`go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0`)
 - [goose](https://github.com/pressly/goose) CLI (`go install github.com/pressly/goose/v3/cmd/goose@latest`)
 ### Development:
 - [golangci-lint](https://golangci-lint.run/)
@@ -218,20 +223,24 @@ Uses SQLite with Go [database/sql](https://pkg.go.dev/database/sql) package and 
 
 Schema: 
 
+`service_data`
+
 ```sql
 "id" INTEGER PRIMARY KEY AUTOINCREMENT,
 "service_url" TEXT,
 "service_name" TEXT,
 "service_description" TEXT,
-"service_HTTP_response" TEXT,
-"service_API_response" TEXT,
+"service_http_response" TEXT,
+"service_api_response" TEXT,
 "service_response_time" INTEGER,
 "timestamp" TEXT,
-"error" INTEGER NOT NULL DEFAULT 0
+"error" INTEGER NOT NULL DEFAULT 0,
 "active" INTEGER NOT NULL DEFAULT 1
 ```
 
-`service_response_time` is stored as nanoseconds (INTEGER) for efficient range queries and indexing. The column is indexed together with `service_name` via `idx_service_data_lookup`. Existing databases with legacy TEXT response times (e.g. `"1.234ms"`) are migrated automatically on startup. (now using [goose](https://pkg.go.dev/github.com/pressly/goose/v3))
+`service_response_time` is stored as nanoseconds (INTEGER) for efficient range queries. The table is indexed on (`service_name`, `id`) via `idx_service_name_id` and on (`error`, `timestamp`) via `idx_error_timestamp`. Existing databases with legacy TEXT response times (e.g. `"1.234ms"`) are migrated automatically on startup. (now using [goose](https://pkg.go.dev/github.com/pressly/goose/v3))
+
+`tls_status`
 
 ```sql
 "service_name" TEXT PRIMARY KEY,
@@ -243,6 +252,35 @@ Schema:
 "chain" TEXT,
 "first_seen" TEXT NOT NULL,
 "last_checked" TEXT NOT NULL
+```
+
+Authentication tables (created by migration `00005`, used for passkey authentication):
+
+`users`
+
+```sql
+"id" INTEGER PRIMARY KEY AUTOINCREMENT,
+"handle" BLOB NOT NULL UNIQUE, -- random WebAuthn user handle
+"name" TEXT NOT NULL,
+"created_at" INTEGER NOT NULL
+```
+
+`user_credentials`
+
+```sql
+"id" BLOB PRIMARY KEY, -- WebAuthn credential ID
+"user_id" INTEGER NOT NULL REFERENCES users(id),
+"data" TEXT NOT NULL -- webauthn.Credential as json
+```
+
+`referrals`
+
+```sql
+"token_hash" TEXT PRIMARY KEY, -- sha256 of the token, which is never stored
+"created_by" INTEGER REFERENCES users(id), -- NULL for bootstrap and recovery links
+"created_at" INTEGER NOT NULL,
+"expires_at" INTEGER NOT NULL,
+"used_at" INTEGER
 ```
 
 ## Arch. Support
@@ -258,10 +296,10 @@ Schema:
 ## Current Test Coverage
 
 - goUp coverage: 0.0% of statements
-- goUp/config coverage: 74.1% of statements
+- goUp/config coverage: 74.0% of statements
 - goUp/monitor coverage: 80.2% of statements
-- goUp/server coverage: 40.2% of statements
-- goUp/store coverage: 46.7% of statements
+- goUp/server coverage: 39.4% of statements
+- goUp/store coverage: 38.5% of statements
 - goUp/triggers coverage: 62.7% of statements
 - goUp/utils coverage: 87.9% of statements
 - goUp/workers coverage: 67.9% of statements
