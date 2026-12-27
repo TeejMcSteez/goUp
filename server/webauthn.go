@@ -63,6 +63,24 @@ func (a *WebAuthn) Start(handlers map[string]func(http.ResponseWriter, *http.Req
 		return err
 	}
 
+	server := &http.Server{
+		Addr:           ":8101",
+		Handler:        a.routes(handlers),
+		MaxHeaderBytes: 1 << 20,
+	}
+
+	slog.Info("Starting passkey gated server", "address", a.Origin)
+	if err := server.ListenAndServe(); err != nil {
+		slog.Error("failed to start auth server", "ERROR", err)
+		return err
+	}
+
+	return nil
+}
+
+// routes gates handlers behind a session and adds the auth endpoints and UI.
+// setup must have been called.
+func (a *WebAuthn) routes(handlers map[string]func(http.ResponseWriter, *http.Request)) http.Handler {
 	mux := http.NewServeMux()
 	for h, f := range handlers {
 		mux.HandleFunc(h, a.requireAuth(f))
@@ -75,20 +93,7 @@ func (a *WebAuthn) Start(handlers map[string]func(http.ResponseWriter, *http.Req
 	mux.HandleFunc("POST /api/auth/login/begin", a.handleLoginBegin)
 	mux.HandleFunc("POST /api/auth/login/finish", a.handleLoginFinish)
 	mux.HandleFunc("/", a.serveUI)
-
-	server := &http.Server{
-		Addr:           ":8101",
-		Handler:        mux,
-		MaxHeaderBytes: 1 << 20,
-	}
-
-	slog.Info("Starting passkey gated server", "address", a.Origin)
-	if err := server.ListenAndServe(); err != nil {
-		slog.Error("failed to start auth server", "ERROR", err)
-		return err
-	}
-
-	return nil
+	return mux
 }
 
 func (a *WebAuthn) setup() error {
