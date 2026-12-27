@@ -14,7 +14,9 @@ RUN test -f server/static/index.html || (echo "server/static missing: run 'cd fr
 RUN cd db && sqlc generate
 ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -ldflags="-s -w -X goUp/utils.Version=${VERSION}" -o /goUp .
+    go build -ldflags="-s -w -X goUp/utils.Version=${VERSION}" -o /goUp . && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -ldflags="-s -w" -o /recover ./cmd/recover
 
 
 # ---- Stage 2: Minimal runtime ----
@@ -22,6 +24,7 @@ FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=builder /goUp /app/goUp
+COPY --from=builder /recover /app/recover
 RUN mkdir -p /app/config /app/data
 VOLUME ["/app/config"]
 VOLUME ["/app/data"]

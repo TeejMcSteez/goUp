@@ -51,3 +51,6 @@ __debug_*
 *.tsbuildinfo
 
 services.json
+
+# Holds the Tailscale auth key for docker-compose.yml
+.env

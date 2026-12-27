@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { LiveData } from "../types";
+import { redirectIfSignedOut } from "../lib/passkey";
 
 // Services/status/TLS arrive in the /ws payload itself (the server sends
 // it on connect and on every fetch cycle), so it's written straight into
@@ -192,6 +193,8 @@ export function createLiveConnection(queryClient: QueryClient) {
       ws.close();
       failSent("Live connection closed");
       setStatus("closed");
+      // a rejected upgrade looks the same as a server that's down
+      void redirectIfSignedOut();
       reconnectTimer = setTimeout(connect, delay);
       delay = Math.min(delay * 2, MAX_RECONNECT_MS);
     };

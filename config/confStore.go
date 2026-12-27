@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 )
@@ -256,7 +257,14 @@ func (s *ConfigStore) persist(c *Config) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp.Name(), s.path); err != nil {
+	err = os.Rename(tmp.Name(), s.path)
+	if errors.Is(err, syscall.EBUSY) {
+		// The file itself is a mount point (a single file Docker bind mount),
+		// which can't be replaced, so write into it. Not atomic, but wmu keeps
+		// this store from reading it half-written.
+		err = os.WriteFile(s.path, data, 0o600)
+	}
+	if err != nil {
 		return err
 	}
 

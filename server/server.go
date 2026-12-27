@@ -14,12 +14,13 @@ import (
 )
 
 type Server struct {
-	db       *sql.DB
-	cfgStore *config.ConfigStore
-	scd      *scheduler.Scheduler
-	serveUi  bool
-	handler  *GoupHandler
-	hub      *Hub
+	db        *sql.DB
+	cfgStore  *config.ConfigStore
+	scd       *scheduler.Scheduler
+	serveUi   bool
+	serveAuth bool
+	handler   *GoupHandler
+	hub       *Hub
 }
 
 type GoupHandler struct {
@@ -45,22 +46,21 @@ func (g *GoupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 var content embed.FS
 
 // Returns a new server instance
-func NewServer(db *sql.DB, scd *scheduler.Scheduler, serveUi bool, handler GoupHandler, hub *Hub, cfgStore *config.ConfigStore) *Server {
-	return &Server{db: db, scd: scd, serveUi: serveUi, handler: &handler, hub: hub, cfgStore: cfgStore}
+func NewServer(db *sql.DB, scd *scheduler.Scheduler, serveAuth bool, serveUi bool, handler GoupHandler, hub *Hub, cfgStore *config.ConfigStore) *Server {
+	return &Server{db: db, scd: scd, serveAuth: serveAuth, serveUi: serveUi, handler: &handler, hub: hub, cfgStore: cfgStore}
 }
 
 // Starts server with all handler functions
 //
 // Returns an error if a problem with the server occurs
 func (s *Server) Start() error {
+	var ui http.Handler = http.HandlerFunc(s.HandleNoUi)
 	if s.serveUi {
 		staticFS, err := fs.Sub(content, "static")
 		if err != nil {
 			return err
 		}
-		http.Handle("/", http.FileServer(http.FS(staticFS)))
-	} else {
-		http.HandleFunc("/", s.HandleNoUi)
+		ui = http.FileServer(http.FS(staticFS))
 	}
 
 	handlers := map[string]func(w http.ResponseWriter, req *http.Request){
@@ -94,6 +94,25 @@ func (s *Server) Start() error {
 		"/ws":                        s.handleWs,
 	}
 
+	// gate handlers with auth middleware
+	if s.serveAuth {
+		wa := &WebAuthn{
+			DB:     s.db,
+			UI:     ui,
+			Origin: defaultOrigin,
+		}
+		// passkeys are bound to a single origin, so the "*" default can't be used
+		if o := s.handler.Origin; o != nil && *o != "" && *o != "*" {
+			wa.Origin = *o
+		}
+		if err := wa.Start(handlers); err != nil {
+			return err
+		}
+		// return after auth server is setup never starting non-authenticated server
+		return nil
+	}
+
+	http.Handle("/", ui)
 	for url, handler := range handlers {
 		http.HandleFunc(url, handler)
 	}

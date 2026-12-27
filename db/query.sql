@@ -45,3 +45,24 @@ SELECT * FROM tls_status;
 UPDATE tls_status SET service_name = ? WHERE service_name = ?;
 -- name: DeleteServiceTlsStatus :exec
 DELETE FROM tls_status WHERE service_name = ?;
+-- name: CountUsers :one
+SELECT COUNT(*) FROM users;
+-- name: InsertUser :one
+INSERT INTO users (handle, name, created_at) VALUES (?, ?, ?) RETURNING id;
+-- name: GetUserByHandle :one
+SELECT * FROM users WHERE handle = ?;
+-- name: InsertCredential :exec
+INSERT INTO user_credentials (id, user_id, data) VALUES (?, ?, ?);
+-- name: GetUserCredentials :many
+SELECT * FROM user_credentials WHERE user_id = ?;
+-- name: UpdateCredential :exec
+UPDATE user_credentials SET data = ? WHERE id = ?;
+-- name: InsertReferral :exec
+INSERT INTO referrals (token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?);
+-- name: CountUsableReferral :one
+SELECT COUNT(*) FROM referrals WHERE token_hash = ? AND used_at IS NULL AND expires_at > sqlc.arg(now);
+-- name: ConsumeReferral :execrows
+UPDATE referrals SET used_at = sqlc.arg(now)
+WHERE token_hash = sqlc.arg(token_hash) AND used_at IS NULL AND expires_at > sqlc.arg(now);
+-- name: DeleteBootstrapReferrals :exec
+DELETE FROM referrals WHERE created_by IS NULL AND used_at IS NULL;

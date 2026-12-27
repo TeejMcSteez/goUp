@@ -39,6 +39,60 @@ func (q *Queries) ClearServiceData(ctx context.Context) error {
 	return err
 }
 
+const consumeReferral = `-- name: ConsumeReferral :execrows
+UPDATE referrals SET used_at = ?1
+WHERE token_hash = ?2 AND used_at IS NULL AND expires_at > ?1
+`
+
+type ConsumeReferralParams struct {
+	Now       sql.NullInt64
+	TokenHash string
+}
+
+func (q *Queries) ConsumeReferral(ctx context.Context, arg ConsumeReferralParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, consumeReferral, arg.Now, arg.TokenHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const countUsableReferral = `-- name: CountUsableReferral :one
+SELECT COUNT(*) FROM referrals WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?2
+`
+
+type CountUsableReferralParams struct {
+	TokenHash string
+	Now       int64
+}
+
+func (q *Queries) CountUsableReferral(ctx context.Context, arg CountUsableReferralParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUsableReferral, arg.TokenHash, arg.Now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countUsers = `-- name: CountUsers :one
+SELECT COUNT(*) FROM users
+`
+
+func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUsers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteBootstrapReferrals = `-- name: DeleteBootstrapReferrals :exec
+DELETE FROM referrals WHERE created_by IS NULL AND used_at IS NULL
+`
+
+func (q *Queries) DeleteBootstrapReferrals(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteBootstrapReferrals)
+	return err
+}
+
 const deleteService = `-- name: DeleteService :exec
 DELETE FROM service_data WHERE service_name = ?
 `
@@ -307,6 +361,64 @@ func (q *Queries) GetTlsStatus(ctx context.Context) ([]TlsStatus, error) {
 	return items, nil
 }
 
+const getUserByHandle = `-- name: GetUserByHandle :one
+SELECT id, handle, name, created_at FROM users WHERE handle = ?
+`
+
+func (q *Queries) GetUserByHandle(ctx context.Context, handle []byte) (User, error) {
+	row := q.db.QueryRowContext(ctx, getUserByHandle, handle)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Handle,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getUserCredentials = `-- name: GetUserCredentials :many
+SELECT id, user_id, data FROM user_credentials WHERE user_id = ?
+`
+
+func (q *Queries) GetUserCredentials(ctx context.Context, userID int64) ([]UserCredential, error) {
+	rows, err := q.db.QueryContext(ctx, getUserCredentials, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserCredential
+	for rows.Next() {
+		var i UserCredential
+		if err := rows.Scan(&i.ID, &i.UserID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertCredential = `-- name: InsertCredential :exec
+INSERT INTO user_credentials (id, user_id, data) VALUES (?, ?, ?)
+`
+
+type InsertCredentialParams struct {
+	ID     []byte
+	UserID int64
+	Data   string
+}
+
+func (q *Queries) InsertCredential(ctx context.Context, arg InsertCredentialParams) error {
+	_, err := q.db.ExecContext(ctx, insertCredential, arg.ID, arg.UserID, arg.Data)
+	return err
+}
+
 const insertData = `-- name: InsertData :exec
 INSERT INTO service_data (service_url, service_name, service_description, service_HTTP_response, service_API_response, service_response_time, timestamp, error, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
@@ -334,6 +446,27 @@ func (q *Queries) InsertData(ctx context.Context, arg InsertDataParams) error {
 		arg.Timestamp,
 		arg.Error,
 		arg.Active,
+	)
+	return err
+}
+
+const insertReferral = `-- name: InsertReferral :exec
+INSERT INTO referrals (token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?)
+`
+
+type InsertReferralParams struct {
+	TokenHash string
+	CreatedBy sql.NullInt64
+	CreatedAt int64
+	ExpiresAt int64
+}
+
+func (q *Queries) InsertReferral(ctx context.Context, arg InsertReferralParams) error {
+	_, err := q.db.ExecContext(ctx, insertReferral,
+		arg.TokenHash,
+		arg.CreatedBy,
+		arg.CreatedAt,
+		arg.ExpiresAt,
 	)
 	return err
 }
@@ -384,6 +517,23 @@ func (q *Queries) InsertTlsStatus(ctx context.Context, arg InsertTlsStatusParams
 	return err
 }
 
+const insertUser = `-- name: InsertUser :one
+INSERT INTO users (handle, name, created_at) VALUES (?, ?, ?) RETURNING id
+`
+
+type InsertUserParams struct {
+	Handle    []byte
+	Name      string
+	CreatedAt int64
+}
+
+func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertUser, arg.Handle, arg.Name, arg.CreatedAt)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const serviceRename = `-- name: ServiceRename :exec
 UPDATE service_data SET service_name = ? WHERE service_name = ?
 `
@@ -395,6 +545,20 @@ type ServiceRenameParams struct {
 
 func (q *Queries) ServiceRename(ctx context.Context, arg ServiceRenameParams) error {
 	_, err := q.db.ExecContext(ctx, serviceRename, arg.ServiceName, arg.ServiceName_2)
+	return err
+}
+
+const updateCredential = `-- name: UpdateCredential :exec
+UPDATE user_credentials SET data = ? WHERE id = ?
+`
+
+type UpdateCredentialParams struct {
+	Data string
+	ID   []byte
+}
+
+func (q *Queries) UpdateCredential(ctx context.Context, arg UpdateCredentialParams) error {
+	_, err := q.db.ExecContext(ctx, updateCredential, arg.Data, arg.ID)
 	return err
 }
 

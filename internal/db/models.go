@@ -8,6 +8,14 @@ import (
 	"database/sql"
 )
 
+type Referral struct {
+	TokenHash string
+	CreatedBy sql.NullInt64
+	CreatedAt int64
+	ExpiresAt int64
+	UsedAt    sql.NullInt64
+}
+
 type ServiceDatum struct {
 	ID                  int64
 	ServiceUrl          sql.NullString
@@ -31,4 +39,17 @@ type TlsStatus struct {
 	Chain       sql.NullString
 	FirstSeen   string
 	LastChecked string
+}
+
+type User struct {
+	ID        int64
+	Handle    []byte
+	Name      string
+	CreatedAt int64
+}
+
+type UserCredential struct {
+	ID     []byte
+	UserID int64
+	Data   string
 }

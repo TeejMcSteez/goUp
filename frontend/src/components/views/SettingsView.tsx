@@ -2,6 +2,7 @@ import Island from "../layout/Island";
 import Update from "../Update";
 import ConfigEditor from "../ConfigEditor";
 import DisplaySettings from "../DisplaySettings";
+import ReferralLink from "../auth/ReferralLink";
 
 export default function SettingsView() {
   return (
@@ -11,6 +12,9 @@ export default function SettingsView() {
       </Island>
       <Island title="Configuration">
         <ConfigEditor />
+      </Island>
+      <Island title="Invite User">
+        <ReferralLink />
       </Island>
       <Island title="Display">
         <DisplaySettings />

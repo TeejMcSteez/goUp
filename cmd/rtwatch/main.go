@@ -6,6 +6,9 @@
 //	go run ./cmd/rtwatch -url https://goup.example.com
 //	go run ./cmd/rtwatch -fire -interval 10s          # run checks before each poll
 //	go run ./cmd/rtwatch -once -tail 0                # full snapshot, then exit
+//
+// NOTE: rtwatch can't sign in with a passkey, so it gets a 401 from a server
+// running with authentication enabled (serveAuth in server.NewServer).
 package main
 
 import (
