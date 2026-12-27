@@ -6,7 +6,7 @@ FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /build
-RUN GOTOOLCHAIN=auto go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+RUN GOTOOLCHAIN=auto go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
