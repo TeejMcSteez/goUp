@@ -1,0 +1,63 @@
+# Serves goUp over HTTPS on your Headscale tailnet, which passkeys need outside
+# of localhost. Nodes can only get certificates from Headscale 0.30 or newer.
+#
+# 1. Let nodes request certificates in Headscale's config.yaml, then restart it.
+#    base_domain must be a public domain you control, hosted at a supported DNS
+#    provider: https://headscale.net/development/ref/dns/#dns-01-challenge-provider
+#      dns:
+#        magic_dns: true
+#        base_domain: tailnet.example.com
+#        certificates:
+#          enabled: true
+#          zone: example.com # only if base_domain is below the DNS zone
+#        challenge:
+#          provider:
+#            name: cloudflare
+#            api_token: "file:/path/to/token"
+# 2. Create an auth key: headscale auth keys create <user>
+# 3. cp .env.example .env, then fill in the values
+# 4. docker compose up -d, then get the first sign-up link: docker logs goup
+services:
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: goup-tailscale
+    restart: unless-stopped
+    # Becomes https://goup.<base_domain>, must match goup's -origin below
+    hostname: goup
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY:?set it in .env}
+      - TS_EXTRA_ARGS=--login-server=${HEADSCALE_URL:?set it in .env}
+      # Only use the key for the first login, the state volume covers restarts
+      - TS_AUTH_ONCE=true
+      - TS_STATE_DIR=/var/lib/tailscale
+      # Proxies HTTPS to goup, ${TS_CERT_DOMAIN} in it is filled in by the container
+      - TS_SERVE_CONFIG=/config/serve.json
+    volumes:
+      - ./tailscale:/config:ro
+      - tailscale-state:/var/lib/tailscale
+
+  goup:
+    image: ghcr.io/teejmcsteez/goup:latest
+    container_name: goup
+    restart: unless-stopped
+    # Shares the sidecar's network, so 8101 is only reachable through it
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    command:
+      - -config
+      - /app/config/services.yml
+      - -origin
+      - https://goup.${TS_TAILNET:?set it in .env}
+    volumes:
+      - ./config:/app/config
+      - goup-data:/app/data
+      # Optional: Remove the line below to store configuration file in the image volume
+      - ./services.yml:/app/config/services.yml
+    # Optional: set timezone for accurate timestamps
+    environment:
+      - TZ=America/New_York
+
+volumes:
+  goup-data:
+  tailscale-state:
