@@ -2,7 +2,7 @@
 # and copied in with the build context below.
 
 # ---- Stage 1: Build Go binary (native toolchain, cross-compiled output) ----
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /build
@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 
 # ---- Stage 2: Minimal runtime ----
-FROM alpine:3.20
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=builder /goUp /app/goUp
