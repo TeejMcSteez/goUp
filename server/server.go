@@ -54,14 +54,13 @@ func NewServer(db *sql.DB, scd *scheduler.Scheduler, serveAuth bool, serveUi boo
 //
 // Returns an error if a problem with the server occurs
 func (s *Server) Start() error {
+	var ui http.Handler = http.HandlerFunc(s.HandleNoUi)
 	if s.serveUi {
 		staticFS, err := fs.Sub(content, "static")
 		if err != nil {
 			return err
 		}
-		http.Handle("/", http.FileServer(http.FS(staticFS)))
-	} else {
-		http.HandleFunc("/", s.HandleNoUi)
+		ui = http.FileServer(http.FS(staticFS))
 	}
 
 	handlers := map[string]func(w http.ResponseWriter, req *http.Request){
@@ -98,8 +97,13 @@ func (s *Server) Start() error {
 	// gate handlers with auth middleware
 	if s.serveAuth {
 		wa := &WebAuthn{
-			Origins:     nil,
-			SessionData: nil,
+			DB:     s.db,
+			UI:     ui,
+			Origin: defaultOrigin,
+		}
+		// passkeys are bound to a single origin, so the "*" default can't be used
+		if o := s.handler.Origin; o != nil && *o != "" && *o != "*" {
+			wa.Origin = *o
 		}
 		if err := wa.Start(handlers); err != nil {
 			return err
@@ -108,6 +112,7 @@ func (s *Server) Start() error {
 		return nil
 	}
 
+	http.Handle("/", ui)
 	for url, handler := range handlers {
 		http.HandleFunc(url, handler)
 	}
