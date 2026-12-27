@@ -1,39 +1,80 @@
 package server
 
 import (
-	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"goUp/store"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 )
 
+const (
+	defaultOrigin = "http://localhost:8101"
+
+	sessionCookie  = "goup_session"
+	ceremonyCookie = "goup_ceremony"
+
+	sessionTTL  = 24 * time.Hour
+	ceremonyTTL = 5 * time.Minute
+
+	maxAuthBody    = 64 << 10
+	maxUserNameLen = 64
+)
+
+// WebAuthn serves the app with every handler gated behind a passkey login.
 type WebAuthn struct {
-	WA          *webauthn.WebAuthn
-	Config      *webauthn.Config
-	Origins     []string
-	SessionData *webauthn.SessionData
+	DB *sql.DB
+	// UI serves the frontend. Its static files are public, since the login
+	// and sign-up pages need them, but "/" requires a session.
+	UI http.Handler
+	// Origin is the URL users open the app at, e.g. "https://goup.example.com".
+	// Passkeys are bound to its hostname, which can't be an IP address.
+	Origin string
+
+	wa         *webauthn.WebAuthn
+	secure     bool // Origin is https, so cookies can require it
+	sessions   *expiringStore[int64]
+	ceremonies *expiringStore[ceremony]
 }
 
+// ceremony is the server side state between the begin and finish step of a
+// registration or login.
+type ceremony struct {
+	session webauthn.SessionData
+	// only set for registrations
+	user  *store.User
+	token string
+}
+
+// Start serves handlers to signed in users only. Blocks until the server fails.
 func (a *WebAuthn) Start(handlers map[string]func(http.ResponseWriter, *http.Request)) error {
-	config := &webauthn.Config{
-		RPDisplayName: "GoUp",
-		RPID:          "app.goup.com",
-		RPOrigins:     a.Origins,
-	}
-	w, err := webauthn.New(config)
-	if err != nil {
-		slog.Error("failed to create webauthn config", "ERROR", err)
+	if err := a.setup(); err != nil {
+		slog.Error("failed to set up passkey authentication", "ERROR", err)
 		return err
 	}
-	a.WA = w
+
 	mux := http.NewServeMux()
 	for h, f := range handlers {
-		mux.HandleFunc(h, f)
+		mux.HandleFunc(h, a.requireAuth(f))
 	}
+	mux.HandleFunc("GET /api/auth/session", a.requireAuth(a.handleSession))
+	mux.HandleFunc("POST /api/auth/referral", a.requireAuth(a.handleCreateReferral))
+	// public, these are how a session is obtained
+	mux.HandleFunc("POST /api/auth/register/begin", a.handleRegisterBegin)
+	mux.HandleFunc("POST /api/auth/register/finish", a.handleRegisterFinish)
+	mux.HandleFunc("POST /api/auth/login/begin", a.handleLoginBegin)
+	mux.HandleFunc("POST /api/auth/login/finish", a.handleLoginFinish)
+	mux.HandleFunc("/", a.serveUI)
 
 	server := &http.Server{
 		Addr:           ":8101",
@@ -41,6 +82,7 @@ func (a *WebAuthn) Start(handlers map[string]func(http.ResponseWriter, *http.Req
 		MaxHeaderBytes: 1 << 20,
 	}
 
+	slog.Info("Starting passkey gated server", "address", a.Origin)
 	if err := server.ListenAndServe(); err != nil {
 		slog.Error("failed to start auth server", "ERROR", err)
 		return err
@@ -49,199 +91,270 @@ func (a *WebAuthn) Start(handlers map[string]func(http.ResponseWriter, *http.Req
 	return nil
 }
 
-func (a *WebAuthn) saveSessionExamplePasskey(s *webauthn.SessionData) {
-	a.SessionData = s
-}
-
-func (a *WebAuthn) loadSessionExamplePasskey() (*webauthn.SessionData, error) {
-	if a.SessionData == nil {
-		return nil, fmt.Errorf("no session found")
+func (a *WebAuthn) setup() error {
+	origin, err := url.Parse(a.Origin)
+	if err != nil {
+		return fmt.Errorf("invalid origin %q: %w", a.Origin, err)
 	}
-
-	return a.SessionData, nil
-}
-
-func (a *WebAuthn) loadUserExamplePasskey(rawID []byte, userHandle []byte) (user webauthn.User, err error) {
-	// Crude / Abstract example of retrieving the user for the rawID/userHandle value.
-	return LoadUserByHandle(userHandle)
-}
-
-func (a *WebAuthn) handlerExamplePasskeyCreateChallenge(w *webauthn.WebAuthn) func(rw http.ResponseWriter, r *http.Request) {
-	return func(rw http.ResponseWriter, r *http.Request) {
-		// Crude / Abstract example of retrieving the user this registration will belong to. The user must be logged in
-		// for this step unless you plan to register the user and the credential at the same time i.e. usernameless.
-		// The user should have a unique and stable value returned from WebAuthnID that can be used to retrieve the
-		// account details for the user.
-		user, err := LoadUser()
-		if err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		var (
-			creation *protocol.CredentialCreation
-			s        *webauthn.SessionData
-		)
-
-		opts := []webauthn.RegistrationOption{
-			webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
-			webauthn.WithExclusions(webauthn.Credentials(user.WebAuthnCredentials()).CredentialDescriptors()),
-			webauthn.WithExtensions(webauthn.WithExtensionCredProps()),
-		}
-
-		if creation, s, err = w.BeginMediatedRegistration(user, protocol.MediationDefault, opts...); err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		// Crude example saving the session data securely to be loaded in the finish step of the register action. This
-		// should be stored in such a way that the user and user agent has no access to it. For example using an opaque
-		// session cookie.
-		a.saveSessionExamplePasskey(s)
-
-		rw.Header().Set("Content-Type", "application/json; charset=utf-8")
-		rw.WriteHeader(http.StatusOK)
-
-		encoder := json.NewEncoder(rw)
-
-		if err = encoder.Encode(creation); err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
+	// a path or an empty port means the URL is mangled, e.g. has two schemes
+	if (origin.Scheme != "http" && origin.Scheme != "https") || origin.Hostname() == "" ||
+		strings.Trim(origin.Path, "/") != "" || strings.HasSuffix(origin.Host, ":") {
+		return fmt.Errorf("invalid origin %q: must look like https://goup.example.com", a.Origin)
 	}
+	a.Origin = origin.Scheme + "://" + origin.Host
+	a.secure = origin.Scheme == "https"
+
+	a.wa, err = webauthn.New(&webauthn.Config{
+		RPDisplayName: "GoUp",
+		RPID:          origin.Hostname(),
+		RPOrigins:     []string{a.Origin},
+		// The passkey is the only factor, so it has to be discoverable (there
+		// is no username to type) and verify the user (PIN or biometrics).
+		AuthenticatorSelection: protocol.AuthenticatorSelection{
+			ResidentKey:      protocol.ResidentKeyRequirementRequired,
+			UserVerification: protocol.VerificationRequired,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("failed to create webauthn config: %w", err)
+	}
+	a.sessions = newExpiringStore[int64](sessionTTL)
+	a.ceremonies = newExpiringStore[ceremony](ceremonyTTL)
+
+	return a.bootstrap()
 }
 
-func (a *WebAuthn) handlerExamplePasskeyValidateCreateChallengeResponse(w *webauthn.WebAuthn) func(rw http.ResponseWriter, r *http.Request) {
-	return func(rw http.ResponseWriter, r *http.Request) {
-		// Crude / Abstract example of retrieving the user this registration will belong to. The user must be logged in
-		// for this step unless you plan to register the user and the credential at the same time i.e. usernameless.
-		// The user should have a unique and stable value returned from WebAuthnID that can be used to retrieve the
-		// account details for the user.
-		user, err := LoadUser()
-		if err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
+// bootstrap logs a referral link while there are no users, as nobody could
+// sign in to create one otherwise.
+func (a *WebAuthn) bootstrap() error {
+	ctx := context.Background()
+	users, err := store.CountUsers(ctx, a.DB)
+	if err != nil {
+		return fmt.Errorf("failed to count users: %w", err)
+	}
+	if users > 0 {
+		return nil
+	}
+	token, err := store.CreateReferral(ctx, a.DB, nil, store.ReferralTTL)
+	if err != nil {
+		return fmt.Errorf("failed to create first referral link: %w", err)
+	}
+	slog.Info("No users exist yet, open this one time link to register the first one", "link", store.ReferralLink(a.Origin, token), "valid_for", store.ReferralTTL)
+	return nil
+}
 
+// currentUser returns the id of the signed in user.
+func (a *WebAuthn) currentUser(r *http.Request) (int64, bool) {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return 0, false
+	}
+	return a.sessions.get(cookie.Value)
+}
+
+func (a *WebAuthn) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := a.currentUser(r); !ok {
+			http.Error(w, "authentication required", http.StatusUnauthorized)
 			return
 		}
-
-		// Crude example loading the session data securely from the start step for the register action. This should be
-		// loaded from a place the user and user agent has no access to it. For example using an opaque session cookie.
-		s, err := a.loadSessionExamplePasskey()
-		if err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		credential, err := w.FinishRegistration(user, *s, r)
-		if err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		// Crude / Abstract example of adding the credential to the list of credentials for the user. This is critical
-		// for performing future logins.
-		user.credentials = append(user.credentials, *credential)
-
-		// Crude / Abstract example of saving the updated user. This is critical for performing future logins.
-		if err = SaveUser(user); err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		rw.WriteHeader(http.StatusOK)
+		next(w, r)
 	}
 }
 
-func (a *WebAuthn) handlerExamplePasskeyLoginChallenge(w *webauthn.WebAuthn) func(rw http.ResponseWriter, r *http.Request) {
-	return func(rw http.ResponseWriter, r *http.Request) {
-		assertion, s, err := w.BeginDiscoverableMediatedLogin(protocol.MediationDefault)
+func (a *WebAuthn) serveUI(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/":
+		if _, ok := a.currentUser(r); !ok {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+	case "/login", "/signup":
+		// client side routes, both are rendered by index.html
+		r = r.Clone(r.Context())
+		r.URL.Path = "/"
+	}
+	a.UI.ServeHTTP(w, r)
+}
+
+// handleSession lets the frontend tell an expired session from a server that
+// is down, requireAuth has already answered 401 without one.
+func (a *WebAuthn) handleSession(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *WebAuthn) handleCreateReferral(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.currentUser(r)
+	if !ok {
+		http.Error(w, "authentication required", http.StatusUnauthorized)
+		return
+	}
+	token, err := store.CreateReferral(r.Context(), a.DB, &userID, store.ReferralTTL)
+	if err != nil {
+		slog.Error("failed to create referral", "ERROR", err)
+		http.Error(w, "failed to create referral link", http.StatusInternalServerError)
+		return
+	}
+	writeAuthJSON(w, map[string]any{
+		"link":      store.ReferralLink(a.Origin, token),
+		"expiresAt": time.Now().Add(store.ReferralTTL),
+	})
+}
+
+func (a *WebAuthn) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token string `json:"token"`
+		Name  string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAuthBody)).Decode(&body); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if err := store.CheckReferral(r.Context(), a.DB, body.Token); err != nil {
+		writeReferralError(w, err)
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" || utf8.RuneCountInString(name) > maxUserNameLen {
+		http.Error(w, fmt.Sprintf("name must be 1 to %d characters", maxUserNameLen), http.StatusBadRequest)
+		return
+	}
+
+	user := store.NewUser(name)
+	creation, session, err := a.wa.BeginRegistration(user)
+	if err != nil {
+		slog.Error("failed to begin passkey registration", "ERROR", err)
+		http.Error(w, "failed to begin registration", http.StatusInternalServerError)
+		return
+	}
+	a.startCeremony(w, ceremony{session: *session, user: user, token: body.Token})
+	writeAuthJSON(w, creation)
+}
+
+func (a *WebAuthn) handleRegisterFinish(w http.ResponseWriter, r *http.Request) {
+	c, ok := a.finishCeremony(w, r)
+	if !ok || c.user == nil {
+		http.Error(w, "registration expired, try again", http.StatusBadRequest)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxAuthBody)
+	credential, err := a.wa.FinishRegistration(c.user, c.session, r)
+	if err != nil {
+		logCeremonyError("passkey registration rejected", err)
+		http.Error(w, "passkey could not be verified", http.StatusBadRequest)
+		return
+	}
+	if err := store.RegisterUser(r.Context(), a.DB, c.token, c.user, credential); err != nil {
+		writeReferralError(w, err)
+		return
+	}
+	slog.Info("registered new user", "id", c.user.ID, "name", c.user.Name)
+	a.signIn(w, c.user.ID)
+}
+
+func (a *WebAuthn) handleLoginBegin(w http.ResponseWriter, _ *http.Request) {
+	assertion, session, err := a.wa.BeginDiscoverableLogin()
+	if err != nil {
+		slog.Error("failed to begin passkey login", "ERROR", err)
+		http.Error(w, "failed to begin login", http.StatusInternalServerError)
+		return
+	}
+	a.startCeremony(w, ceremony{session: *session})
+	writeAuthJSON(w, assertion)
+}
+
+func (a *WebAuthn) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
+	c, ok := a.finishCeremony(w, r)
+	if !ok || c.user != nil {
+		http.Error(w, "login expired, try again", http.StatusBadRequest)
+		return
+	}
+	var user *store.User
+	loadUser := func(_, handle []byte) (webauthn.User, error) {
+		u, err := store.LoadUserByHandle(r.Context(), a.DB, handle)
 		if err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
+			return nil, err
 		}
+		user = u
+		return u, nil
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxAuthBody)
+	_, credential, err := a.wa.FinishPasskeyLogin(loadUser, c.session, r)
+	if err != nil {
+		logCeremonyError("passkey login rejected", err)
+		http.Error(w, "passkey not recognized", http.StatusUnauthorized)
+		return
+	}
+	// the sign count went backwards, so another copy of the key is in use
+	if credential.Authenticator.CloneWarning {
+		slog.Warn("passkey login rejected, credential may be cloned", "user", user.ID)
+		http.Error(w, "passkey not recognized", http.StatusUnauthorized)
+		return
+	}
+	if err := store.UpdateCredential(r.Context(), a.DB, credential); err != nil {
+		slog.Error("failed to update credential after login", "ERROR", err)
+		http.Error(w, "failed to log in", http.StatusInternalServerError)
+		return
+	}
+	a.signIn(w, user.ID)
+}
 
-		// Crude example saving the session data securely to be loaded in the finish step of the login action. This
-		// should be stored in such a way that the user and user agent has no access to it. For example using an opaque
-		// session cookie.
-		a.saveSessionExamplePasskey(s)
+func (a *WebAuthn) signIn(w http.ResponseWriter, userID int64) {
+	a.setCookie(w, sessionCookie, a.sessions.put(userID), sessionTTL)
+	w.WriteHeader(http.StatusNoContent)
+}
 
-		rw.Header().Set("Content-Type", "application/json; charset=utf-8")
-		rw.WriteHeader(http.StatusOK)
+func (a *WebAuthn) startCeremony(w http.ResponseWriter, c ceremony) {
+	a.setCookie(w, ceremonyCookie, a.ceremonies.put(c), ceremonyTTL)
+}
 
-		encoder := json.NewEncoder(rw)
+// finishCeremony returns the state saved by startCeremony. Each challenge can
+// only be answered once, whether or not the answer is valid.
+func (a *WebAuthn) finishCeremony(w http.ResponseWriter, r *http.Request) (ceremony, bool) {
+	cookie, err := r.Cookie(ceremonyCookie)
+	if err != nil {
+		return ceremony{}, false
+	}
+	a.setCookie(w, ceremonyCookie, "", -time.Second)
+	return a.ceremonies.take(cookie.Value)
+}
 
-		if err = encoder.Encode(assertion); err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
+func (a *WebAuthn) setCookie(w http.ResponseWriter, name, value string, ttl time.Duration) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     name,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   int(ttl.Seconds()),
+		HttpOnly: true,
+		Secure:   a.secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
 
-			return
-		}
+func writeAuthJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("failed to encode auth response", "ERROR", err)
 	}
 }
 
-func (a *WebAuthn) handlerExamplePasskeyLoginChallengeResponse(w *webauthn.WebAuthn) func(rw http.ResponseWriter, r *http.Request) {
-	return func(rw http.ResponseWriter, r *http.Request) {
-		// Crude example loading the session data securely from the start step for the login action. This should be
-		// loaded from a place the user and user agent has no access to it. For example using an opaque session cookie.
-		s, err := a.loadSessionExamplePasskey()
-		if err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		validatedUser, validatedCredential, err := w.FinishPasskeyLogin(a.loadUserExamplePasskey, *s, r)
-		if err != nil {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		// This type assertion is necessary to perform the necessary updates.
-		user, ok := validatedUser.(*defaultUser)
-		if !ok {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		var found bool
-
-		// Modify the matching credential in the user struct which is critical for proper future validations as the
-		// metadata for this credential has been updated. No type assertion is required here since the LoadUser function
-		// returns the concrete implementation, you may have to adjust this if you return the abstract implementation
-		// instead.
-		for i, credential := range user.credentials {
-			if bytes.Equal(validatedCredential.ID, credential.ID) {
-				user.credentials[i] = *validatedCredential
-
-				// Crude / Abstract example of saving the user with their updated credentials. This is critical for
-				// proper future validations.
-				if err = SaveUser(user); err != nil {
-					rw.WriteHeader(http.StatusInternalServerError)
-
-					return
-				}
-
-				found = true
-
-				break
-			}
-		}
-
-		// Should error if we can't update the credentials for the user.
-		if !found {
-			rw.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		rw.WriteHeader(http.StatusOK)
+func writeReferralError(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrInvalidReferral) {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
 	}
+	slog.Error("failed to register user", "ERROR", err)
+	http.Error(w, "failed to register", http.StatusInternalServerError)
+}
+
+// logCeremonyError includes the library's DevInfo, its Error() alone is too
+// generic to debug with (e.g. it omits the expected and received origin).
+func logCeremonyError(msg string, err error) {
+	var pErr *protocol.Error
+	if errors.As(err, &pErr) {
+		slog.Warn(msg, "ERROR", err, "info", pErr.DevInfo)
+		return
+	}
+	slog.Warn(msg, "ERROR", err)
 }
