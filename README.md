@@ -283,6 +283,8 @@ Authentication tables (created by migration `00005`, used for passkey authentica
 "used_at" INTEGER
 ```
 
+Referrals are deleted once used. Expired ones are deleted hourly and on every startup, by the unversioned goose scripts in `db/startup`.
+
 ## Arch. Support
 
 - Linux ARM64/AMD64
