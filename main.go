@@ -87,6 +87,7 @@ func main() {
 	}
 	go workers.StartHotReloader(ctx, cfgStore)
 	go workers.StartMemoryWatcher(ctx, db, cfgStore)
+	go workers.StartReferralPurger(ctx, db)
 	go func() {
 		// Next is set in NewServer to use the DefaultServeMux
 		handler := server.GoupHandler{
