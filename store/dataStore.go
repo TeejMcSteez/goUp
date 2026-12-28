@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"goUp/config"
 	migrations "goUp/db/migrations"
+	"goUp/db/startup"
 	database "goUp/internal/db"
 	"goUp/types"
 	"goUp/utils"
@@ -43,6 +44,9 @@ func InitDB(cfg *config.Config) (*sql.DB, error) {
 	if err := runMigrations(db); err != nil {
 		return nil, err
 	}
+	if err := runStartupScripts(db); err != nil {
+		return nil, err
+	}
 
 	slog.Info("Database ready for queries")
 	return db, nil
@@ -65,6 +69,21 @@ func runMigrations(db *sql.DB) error {
 	}
 	if err := goose.Up(db, "."); err != nil {
 		return fmt.Errorf("failed to run database migrations: %w", err)
+	}
+	return nil
+}
+
+// runStartupScripts runs the goose scripts in db/startup. Versioning is off so
+// they run on every start, and the global registry is off to leave out the Go
+// migrations in db/migrations.
+func runStartupScripts(db *sql.DB) error {
+	p, err := goose.NewProvider(goose.DialectSQLite3, db, startup.FS,
+		goose.WithDisableVersioning(true), goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		return fmt.Errorf("failed to load startup scripts: %w", err)
+	}
+	if _, err := p.Up(context.Background()); err != nil {
+		return fmt.Errorf("failed to run startup scripts: %w", err)
 	}
 	return nil
 }
