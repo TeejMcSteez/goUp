@@ -64,5 +64,9 @@ SELECT COUNT(*) FROM referrals WHERE token_hash = ? AND used_at IS NULL AND expi
 -- name: ConsumeReferral :execrows
 UPDATE referrals SET used_at = sqlc.arg(now)
 WHERE token_hash = sqlc.arg(token_hash) AND used_at IS NULL AND expires_at > sqlc.arg(now);
+-- name: DeleteExpiredReferrals :exec
+DELETE FROM referrals WHERE expires_at <= sqlc.arg(now) AND used_at IS NULL;
+-- name: DeleteExpiredOrConsumedReferrals :exec
+DELETE FROM referrals WHERE (used_at IS NOT NULL OR expires_at <= sqlc.arg(now)) AND token_hash = sqlc.arg(token_hash);
 -- name: DeleteBootstrapReferrals :exec
 DELETE FROM referrals WHERE created_by IS NULL AND used_at IS NULL;
