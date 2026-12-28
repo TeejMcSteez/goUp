@@ -164,6 +164,13 @@ func RegisterUser(ctx context.Context, db *sql.DB, token string, user *User, cre
 	if err := q.InsertCredential(ctx, database.InsertCredentialParams{ID: cred.ID, UserID: id, Data: string(data)}); err != nil {
 		return err
 	}
+	// part of the transaction, so a used referral is never left behind
+	if err := q.DeleteExpiredOrConsumedReferrals(ctx, database.DeleteExpiredOrConsumedReferralsParams{
+		Now:       now,
+		TokenHash: hashToken(token),
+	}); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -175,4 +182,10 @@ func RegisterUser(ctx context.Context, db *sql.DB, token string, user *User, cre
 func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// DeleteExpiredReferrals removes referrals that expired without being used,
+// RegisterUser removes the used ones.
+func DeleteExpiredReferrals(ctx context.Context, db *sql.DB) error {
+	return database.New(db).DeleteExpiredReferrals(ctx, time.Now().Unix())
 }
