@@ -93,6 +93,29 @@ func (q *Queries) DeleteBootstrapReferrals(ctx context.Context) error {
 	return err
 }
 
+const deleteExpiredOrConsumedReferrals = `-- name: DeleteExpiredOrConsumedReferrals :exec
+DELETE FROM referrals WHERE (used_at IS NOT NULL OR expires_at <= ?1) AND token_hash = ?2
+`
+
+type DeleteExpiredOrConsumedReferralsParams struct {
+	Now       int64
+	TokenHash string
+}
+
+func (q *Queries) DeleteExpiredOrConsumedReferrals(ctx context.Context, arg DeleteExpiredOrConsumedReferralsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredOrConsumedReferrals, arg.Now, arg.TokenHash)
+	return err
+}
+
+const deleteExpiredReferrals = `-- name: DeleteExpiredReferrals :exec
+DELETE FROM referrals WHERE expires_at <= ?1 AND used_at IS NULL
+`
+
+func (q *Queries) DeleteExpiredReferrals(ctx context.Context, now int64) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredReferrals, now)
+	return err
+}
+
 const deleteService = `-- name: DeleteService :exec
 DELETE FROM service_data WHERE service_name = ?
 `
