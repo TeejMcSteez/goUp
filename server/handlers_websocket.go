@@ -150,6 +150,7 @@ const (
 	ReadLive      WsMessageType = "live"
 	Fire          WsMessageType = "fire"
 	ServiceUpsert WsMessageType = "ServiceUpsert"
+	plotRt        WsMessageType = "plotRt"
 )
 
 type ErrorParams struct {
@@ -197,6 +198,7 @@ type readMessage struct {
 	UptimeParams UptimeParams       `json:"uptimeParams"`
 	UpdateParams UpdateParams       `json:"updateParams"`
 	Services     []config.Service   `json:"services"`
+	PlotRt       map[string]int64   `json:"plotRt"`
 }
 
 // replyEnvelope wraps every JSON reply to a client request. Exactly one of
@@ -323,6 +325,29 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 			return
 		}
 		ws.replyJSON(msg.ID, msg.Type, map[string]bool{"ok": true})
+	case plotRt:
+		params := msg.PlotRt
+		from := params["from"]
+		to := params["to"]
+
+		if from == 0 || to == 0 {
+			slog.Error("invalid from/to to start plot")
+			ws.replyError(msg.ID, msg.Type, fmt.Errorf("strating plot failed:\nfrom: %d\nto: %d", from, to))
+			return
+		}
+
+		payload, err := store.BuildRtSnapshotRange(ws.db, time.Unix(from, 0), time.Unix(to, 0))
+
+		if err != nil {
+			ws.replyError(msg.ID, msg.Type, err)
+			return
+		}
+		frames := utils.ChunkFrame(payload)
+		for i, frame := range frames {
+			frame.Seq = uint32(i)
+			// TODO: think about client confirmation to not blast 64kb chunks
+			ws.replyFrame(msg.ID, frame)
+		}
 	default:
 		ws.replyError(msg.ID, msg.Type, fmt.Errorf("unknown request type %q", msg.Type))
 	}
