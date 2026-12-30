@@ -1,7 +1,6 @@
 package utils
 
 import (
-	"goUp/types"
 	"strconv"
 	"strings"
 	"time"
@@ -91,9 +90,4 @@ func ChunkMessage(s string, max int) []string {
 	}
 
 	return chunks
-}
-
-// TODO
-func ChunkFrame(payload types.ResponseTimePayload) []types.ResponseTimePayload {
-	return []types.ResponseTimePayload{}
 }
