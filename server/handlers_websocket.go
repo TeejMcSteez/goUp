@@ -211,6 +211,51 @@ type replyEnvelope struct {
 	Error string        `json:"error,omitempty"`
 }
 
+// TODO basic start for chunking chunkFrame
+// not size aware nor does it handle wrapping the edges
+// ensuring proper payload delivery
+// more just POC
+func chunkFrame(id uint32, p types.ResponseTimePayload) [][]byte {
+	var chunks [][]byte
+
+	// initial size of frame
+	init := encodeFrame(p.Typ, p.Seq, p.Names, p.Ts, p.Cols)
+	size := len(init)
+	// splits size into number of chunks (64kb chunks)
+	// adds one to handle overflow
+	// checks last chunk for 0 bytes
+	// otherwise fills in last frame
+	noc := (size / 64 << 10) + 1
+	// chunk size - minus 4 bytes for padded ID
+	const cs int = (64 << 10) - 4
+	// chunk frame size (max 64kb)
+	const cfs int = 64 << 10
+	// slide start/end up by 64 bytes each time
+	start := 0
+	end := cfs
+	for i := range noc {
+		// accounts for 0 byte frame on the last
+		if i == noc && len(init[start:end]) == 0 {
+			continue
+		}
+		//
+		b := make([]byte, 4+cs)
+		binary.LittleEndian.PutUint32(b, id)
+
+		copy(b, init[start:cs])
+
+		chunks = append(chunks, b)
+		start += cfs
+		end += cfs
+	}
+
+	return chunks
+}
+
+func (ws *wsConn) replyBytes(id uint32, data []byte) {
+	ws.enqueue(websocket.BinaryMessage, data)
+}
+
 func (ws *wsConn) replyJSON(id uint32, typ WsMessageType, data any) {
 	b, err := json.Marshal(replyEnvelope{ID: id, Type: typ, Data: data})
 	if err != nil {
@@ -342,11 +387,10 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 			ws.replyError(msg.ID, msg.Type, err)
 			return
 		}
-		frames := utils.ChunkFrame(payload)
-		for i, frame := range frames {
-			frame.Seq = uint32(i)
+		frames := chunkFrame(msg.ID, payload)
+		for _, frame := range frames {
 			// TODO: think about client confirmation to not blast 64kb chunks
-			ws.replyFrame(msg.ID, frame)
+			ws.replyBytes(msg.ID, frame)
 		}
 	default:
 		ws.replyError(msg.ID, msg.Type, fmt.Errorf("unknown request type %q", msg.Type))
