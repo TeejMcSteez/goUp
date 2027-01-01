@@ -43,7 +43,9 @@ In the UI every push invalidates the current data and re-fetches other informati
 Portions of this project were generated with the assistance of AI tools.
 All generated code was reviewed and modified by the author.
 
-## Example services.yml
+## Example Configuration
+
+Configuration file in YAML or JSON format. JSON is the preferred automated/machine readable format while YAML provides a more human readable format for users who hand edit their configuration.
 
 The database path is specified by `db_path` as well as the `db_max_size` which is in the format `<number><size>` (Ex: 1gb, 20mb, 40kb,etc.) the minimum size is rougly 64KB as the database writes in WAL mode so when running it uses a WAL, SHM, and DB file for operation. 
 
@@ -170,6 +172,80 @@ triggers:
     discord_auth: "Bot <token>"
     discord_channel_id: "123456789012345678"
 ```
+
+The same configuration as JSON, for use with a `.json` config file (`goUp -config services.json`). The keys are identical, but JSON doesn't allow comments:
+
+```json
+{
+  "db_path": "./database.db",
+  "db_max_size": "1gb",
+  "persist_db": true,
+  "services": {
+    "home_assistant": {
+      "url": "https://ha.example.com/",
+      "description": "Home automation hub",
+      "api_url": "https://ha.example.com/api/",
+      "api_key": "<token>",
+      "valid_responses": ["200", "201"],
+      "retry": 2,
+      "active": null
+    },
+    "truenas": {
+      "url": "http://nas.example.com/",
+      "description": "NAS storage",
+      "active": false
+    },
+    "streamer": {
+      "url": "https://streamer.example.com:8080/",
+      "description": "Internal service with a self-signed cert",
+      "skip_insecure": true
+    }
+  },
+  "triggers": {
+    "backoff": "30m",
+    "mqtt": {
+      "mqtt_broker": "mqtt://broker.example.com",
+      "mqtt_user": "<user>",
+      "mqtt_key": "<password>"
+    },
+    "webhook": {
+      "webhook_url": "https://hooks.example.com/alert",
+      "webhook_key": "Bearer <token>",
+      "custom_message": "{ \"source\": \"goUp\" }",
+      "backoff": "5m"
+    },
+    "smtp": {
+      "smtp_server": "smtp.gmail.com:587",
+      "email": "you@gmail.com",
+      "app_password": "<app-password>"
+    },
+    "gotify": {
+      "gotify_server": "https://gotify.example.com",
+      "gotify_app_token": "<token>",
+      "gotify_title": "GoUp Alert",
+      "gotify_priority": 5
+    },
+    "slack": {
+      "slack_token": "xoxb-<token>",
+      "slack_channel": "C1234567890",
+      "username": "GoUp Bot"
+    },
+    "telegram": {
+      "telegram_token": "<bot-token>",
+      "telegram_channel_id": "@channelname"
+    },
+    "home_assistant": {
+      "ha_url": "http://homeassistant.local:8123",
+      "ha_token": "<long-lived-access-token>"
+    },
+    "discord": {
+      "discord_auth": "Bot <token>",
+      "discord_channel_id": "123456789012345678"
+    }
+  }
+}
+```
+
 ## Notifications
 
 These are **subject to change** 
