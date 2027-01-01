@@ -73,9 +73,7 @@ type ResponseTimePayload struct {
 	Names []string
 	Ts    []uint32
 	Cols  [][]uint32
-	// sequence is currently unused
-	// Keeping to allow for more effecient/smart
-	// indexing on payloads
+	// sequence is used to chunk message frames
 	Seq     uint32
 	MaxRows int
 }

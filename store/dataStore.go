@@ -435,6 +435,59 @@ func BuildRtSnapshotRange(db *sql.DB, from time.Time, to time.Time) (types.Respo
 	return alignRt(filtered, types.FrameSnapshot, 1), nil
 }
 
+// StreamRt reads the samples in [from, to] (inclusive, second precision) page
+// by page and passes each page to emit as soon as it is read: a snapshot
+// payload first, then appends, with Seq counting up from 0. An empty range
+// emits nothing. It stops at the first error from emit or ctx.
+//
+// The pool has a single connection, so no query is open while emit runs; a
+// slow consumer never blocks other database users.
+//
+// Pages follow insertion order. Ts is ascending within a payload, but checks
+// in one fetch cycle finish at different times, so neighbouring payloads may
+// overlap slightly. Names holds only the services present in that page.
+// Consumers must merge by timestamp and name.
+func StreamRt(ctx context.Context, db *sql.DB, from, to time.Time, pageSize int, emit func(types.ResponseTimePayload) error) error {
+	q := database.New(db)
+	typ := types.FrameSnapshot
+	var after int64
+	var seq uint32
+	for {
+		page, err := q.GetRtPage(ctx, database.GetRtPageParams{
+			AfterID:  after,
+			FromUnix: from.Unix(),
+			ToUnix:   to.Unix(),
+			PageSize: int64(pageSize),
+		})
+		if err != nil {
+			return fmt.Errorf("read response time page: %w", err)
+		}
+		if len(page) == 0 {
+			return nil
+		}
+		after = page[len(page)-1].ID
+
+		rts := make([]database.ServiceDatum, len(page))
+		for i, r := range page {
+			rts[i] = database.ServiceDatum{
+				ServiceName:         r.ServiceName,
+				ServiceResponseTime: r.ServiceResponseTime,
+				Timestamp:           r.Timestamp,
+			}
+		}
+		if p := alignRt(rts, typ, seq); len(p.Ts) > 0 {
+			if err := emit(p); err != nil {
+				return err
+			}
+			typ = types.FrameAppend
+			seq++
+		}
+		if len(page) < pageSize {
+			return nil
+		}
+	}
+}
+
 // Gets response time snapshot within range (inclusive)
 // Filtering happens in Go as SQLite has no inherit way to compare timestamps stored a strings
 func GetRtAppend(db *sql.DB, from time.Time, to time.Time) (types.ResponseTimePayload, error) {

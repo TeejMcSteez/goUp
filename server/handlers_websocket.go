@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
@@ -35,6 +36,8 @@ type wsConn struct {
 	db       *sql.DB
 	cfgStore *config.ConfigStore
 	scd      *workers.Scheduler
+	// cancelPlot stops the running plotRt stream; owned by readLoop
+	cancelPlot context.CancelFunc
 }
 
 // Hub owns the set of connected wsConns and is the only goroutine that
@@ -114,6 +117,7 @@ const (
 // @Description The first message after connecting is the same payload, read from the DB.
 // @Description The client may also send JSON requests `{"id":N,"type":"live"|"errors"|"uptime"|"rt", "errParams"|"uptimeParams"|"rtParams":{...}}`.
 // @Description live/errors/uptime reply with JSON `{"id":N,"type":...,"data":...}` (or `"error"` on failure); rt replies with a binary message: u32 LE id followed by an encodeFrame frame.
+// @Description `{"id":N,"type":"plotRt","plotRt":{"from":unix,"to":unix}}` streams the range as it is read: any number of binary messages laid out like rt (first a snapshot frame, then append frames), ended by JSON `{"id":N,"type":"plotRt","data":{"frames":N}}` or an `"error"`. Merge frames by timestamp and service name, as neighbours may overlap. A new plotRt cancels the previous one.
 // @Tags websocket
 // @Success 101 {object} types.ServiceResponse "Switching Protocols; subsequent messages pushed to the client are types.ServiceResponse JSON"
 // @Failure 500 {string} string "internal server error"
@@ -150,6 +154,7 @@ const (
 	ReadLive      WsMessageType = "live"
 	Fire          WsMessageType = "fire"
 	ServiceUpsert WsMessageType = "ServiceUpsert"
+	plotRt        WsMessageType = "plotRt"
 )
 
 type ErrorParams struct {
@@ -197,6 +202,7 @@ type readMessage struct {
 	UptimeParams UptimeParams       `json:"uptimeParams"`
 	UpdateParams UpdateParams       `json:"updateParams"`
 	Services     []config.Service   `json:"services"`
+	PlotRt       map[string]int64   `json:"plotRt"`
 }
 
 // replyEnvelope wraps every JSON reply to a client request. Exactly one of
@@ -207,6 +213,54 @@ type replyEnvelope struct {
 	Type  WsMessageType `json:"type"`
 	Data  any           `json:"data"`
 	Error string        `json:"error,omitempty"`
+}
+
+// plotPageSize is how many samples go into one plotRt frame: small enough that
+// the first frame is out quickly, large enough to keep query overhead low.
+const plotPageSize = 4096
+
+// plotDone ends a plotRt stream. Frames is the number of binary frames sent.
+type plotDone struct {
+	Frames int `json:"frames"`
+}
+
+// startPlot streams [from, to] on its own goroutine so the connection keeps
+// answering other requests. A connection has one plot stream at a time: a new
+// one cancels the previous, which then ends with an error reply. Only call it
+// from readLoop, which owns cancelPlot.
+func (ws *wsConn) startPlot(id uint32, from, to time.Time) {
+	if ws.cancelPlot != nil {
+		ws.cancelPlot()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ws.cancelPlot = cancel
+	go func() {
+		defer cancel()
+		ws.streamPlot(ctx, id, from, to)
+	}()
+}
+
+// streamPlot sends each page as a binary frame (same layout as replyFrame) as
+// soon as it is read, then a JSON reply: plotDone, or an error if it broke off.
+func (ws *wsConn) streamPlot(ctx context.Context, id uint32, from, to time.Time) {
+	frames := 0
+	err := store.StreamRt(ctx, ws.db, from, to, plotPageSize, func(p types.ResponseTimePayload) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ws.replyFrame(id, p)
+		frames++
+		return nil
+	})
+	switch {
+	case err == nil:
+		ws.replyJSON(id, plotRt, plotDone{Frames: frames})
+	case ctx.Err() != nil:
+		ws.replyError(id, plotRt, errors.New("plot cancelled"))
+	default:
+		slog.Error("failed to stream response times to websocket client", "ERROR", err)
+		ws.replyError(id, plotRt, errors.New("failed to stream response times"))
+	}
 }
 
 func (ws *wsConn) replyJSON(id uint32, typ WsMessageType, data any) {
@@ -323,6 +377,22 @@ func (ws *wsConn) handleRead(t int, p []byte) {
 			return
 		}
 		ws.replyJSON(msg.ID, msg.Type, map[string]bool{"ok": true})
+	case plotRt:
+		params := msg.PlotRt
+		from := params["from"]
+		to := params["to"]
+
+		if from == 0 || to == 0 {
+			slog.Error("invalid from/to to start plot")
+			ws.replyError(msg.ID, msg.Type, fmt.Errorf("strating plot failed:\nfrom: %d\nto: %d", from, to))
+			return
+		}
+
+		if from > to {
+			ws.replyError(msg.ID, msg.Type, errors.New("'from' must be at or before 'to'"))
+			return
+		}
+		ws.startPlot(msg.ID, time.Unix(from, 0), time.Unix(to, 0))
 	default:
 		ws.replyError(msg.ID, msg.Type, fmt.Errorf("unknown request type %q", msg.Type))
 	}
@@ -362,6 +432,11 @@ func (ws *wsConn) responseTimes(p ResponseTimeParams) (types.ResponseTimePayload
 
 func (ws *wsConn) readLoop() {
 	defer ws.stop()
+	defer func() {
+		if ws.cancelPlot != nil {
+			ws.cancelPlot()
+		}
+	}()
 	ws.conn.SetReadLimit(readLimit)
 	_ = ws.conn.SetReadDeadline(time.Now().Add(pongWait))
 	ws.conn.SetPongHandler(func(string) error {

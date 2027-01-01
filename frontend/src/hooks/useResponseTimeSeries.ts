@@ -9,6 +9,8 @@ export interface ResponseTimeSeries {
   // [unixSeconds, service1Ms, service2Ms, ...] with nulls where a service
   // has no sample at a given time
   data: AlignedData;
+  // true while a stream is still filling it in (or broke off)
+  partial?: boolean;
 }
 
 // Mirrors server/protocol.go encodeFrame. All integers little-endian.
@@ -26,6 +28,14 @@ const FRAME_SNAPSHOT = 0;
 const FRAME_APPEND = 1;
 const HEADER_SIZE = 12;
 const US_PER_MS = 1_000;
+
+const MAX_U32 = 0xffffffff;
+// The first frame is drawn at once, later ones at most this often: each redraw
+// copies the whole series.
+const PUBLISH_INTERVAL_MS = 150;
+// Rows are stored slightly out of time order, so a resumed stream re-reads a
+// little of what it already has.
+const RESUME_OVERLAP_SECS = 300;
 
 const align4 = (n: number) => (n + 3) & ~3;
 
@@ -116,38 +126,115 @@ const RANGE_SECONDS: Record<ResponseTimeRange, number | null> = {
 const queryKey = (range: ResponseTimeRange) =>
   ["responseTime", "series", range] as const;
 
-// The full history (or the trailing window) as a snapshot frame over /ws.
-async function fetchSnapshot(
-  range: ResponseTimeRange,
-): Promise<ResponseTimeSeries | null> {
-  const windowSecs = RANGE_SECONDS[range];
-  const buf = await liveConnection.request<ArrayBuffer>({
-    type: "rt",
-    rtParams:
-      windowSecs == null
-        ? { type: 0 }
-        : {
-            type: 1,
-            from: String(Math.floor(Date.now() / 1000) - windowSecs),
-          },
-  });
+// Collects streamed frames into one series. Rows are merged by timestamp and
+// columns by name, because neighbouring frames can overlap and each only lists
+// the services it has samples for.
+function createSeriesBuilder(seed: ResponseTimeSeries | null) {
+  const ts: number[] = [];
+  const cols = new Map<string, (number | null)[]>();
+  let names: string[] = [];
+  let seq = 0;
 
-  const frame = decodeFrame(buf);
-  if (frame.typ !== FRAME_SNAPSHOT)
-    throw new Error("Expected a snapshot frame for response times");
-  if (frame.ts.length === 0 || frame.names.length === 0) return null;
+  if (seed) {
+    const [seedTs, ...seedCols] = seed.data as unknown as SeriesColumns;
+    for (let i = 0; i < seedTs.length; i++) ts.push(seedTs[i]);
+    names = seed.names;
+    names.forEach((name, c) => cols.set(name, seedCols[c].slice()));
+  }
+
+  function column(name: string) {
+    let col = cols.get(name);
+    if (!col) {
+      col = Array.from({ length: ts.length }, () => null);
+      cols.set(name, col);
+      // Sorted like the server's snapshots, so colours match. Otherwise the
+      // array is reused, which keeps chart options stable.
+      names = [...cols.keys()].sort();
+    }
+    return col;
+  }
+
+  // Index of the row for t, inserting an empty one if there is none
+  function rowFor(t: number) {
+    let row = ts.length;
+    while (row > 0 && ts[row - 1] >= t) row--;
+    if (ts[row] === t) return row;
+    if (row === ts.length) {
+      ts.push(t);
+      for (const col of cols.values()) col.push(null);
+    } else {
+      ts.splice(row, 0, t);
+      for (const col of cols.values()) col.splice(row, 0, null);
+    }
+    return row;
+  }
 
   return {
-    names: frame.names,
-    seq: frame.seq,
-    data: [frame.ts, ...frame.cols] as AlignedData,
+    add(frame: Frame) {
+      seq = frame.seq;
+      const targets = frame.names.map(column);
+      for (let i = 0; i < frame.ts.length; i++) {
+        const row = rowFor(frame.ts[i]);
+        frame.cols.forEach((col, c) => {
+          if (col[i] != null) targets[c][row] = col[i];
+        });
+      }
+    },
+    // A copy, so later frames don't change what's already in the cache
+    build(partial: boolean): ResponseTimeSeries | null {
+      if (ts.length === 0) return null;
+      return {
+        names,
+        seq,
+        partial,
+        data: [
+          Uint32Array.from(ts),
+          ...names.map((name) => cols.get(name)!.slice()),
+        ] as AlignedData,
+      };
+    },
   };
+}
+
+// Streams the full history (or the trailing window), calling onProgress with
+// what has arrived so far. Given a partial series from a stream that broke
+// off, it picks up where that one stopped.
+async function fetchStream(
+  range: ResponseTimeRange,
+  partial: ResponseTimeSeries | null,
+  signal: AbortSignal,
+  onProgress: (series: ResponseTimeSeries) => void,
+): Promise<ResponseTimeSeries | null> {
+  const windowSecs = RANGE_SECONDS[range];
+  let from =
+    windowSecs == null ? 1 : Math.floor(Date.now() / 1000) - windowSecs;
+  if (partial) {
+    const ts = partial.data[0];
+    from = Math.max(from, ts[ts.length - 1] - RESUME_OVERLAP_SECS);
+  }
+
+  const builder = createSeriesBuilder(partial);
+  let lastPublish = -Infinity;
+  await liveConnection.requestStream(
+    // No upper bound, so browser clock skew can't hide fresh rows
+    { type: "plotRt", plotRt: { from, to: MAX_U32 } },
+    (buf) => {
+      builder.add(decodeFrame(buf));
+      const now = performance.now();
+      if (now - lastPublish < PUBLISH_INTERVAL_MS) return;
+      lastPublish = now;
+      const series = builder.build(true);
+      if (series) onProgress(series);
+    },
+    signal,
+  );
+  return builder.build(false);
 }
 
 // Maps each frame column to its column index in prev by name, since a window
 // only holds the services that reported in it. Returns null when the frame
 // can't be lined up (e.g. a new service), so the caller falls back to a fresh
-// snapshot.
+// stream.
 function mapColumns(prev: ResponseTimeSeries, frame: Frame): number[] | null {
   const index = new Map(prev.names.map((name, i) => [name, i]));
   const map = frame.names.map((name) => index.get(name) ?? -1);
@@ -220,6 +307,7 @@ function trimBefore(
 async function fetchAppend(
   prev: ResponseTimeSeries,
   range: ResponseTimeRange,
+  refetchAll: () => Promise<ResponseTimeSeries | null>,
 ): Promise<ResponseTimeSeries | null> {
   const prevTs = prev.data[0];
   const lastTs = prevTs[prevTs.length - 1];
@@ -235,7 +323,7 @@ async function fetchAppend(
   if (frame.ts.length === 0) return prev;
 
   const colMap = mapColumns(prev, frame);
-  if (!colMap) return fetchSnapshot(range);
+  if (!colMap) return refetchAll();
   const merged = mergeFrame(prev, frame, colMap);
 
   const windowSecs = RANGE_SECONDS[range];
@@ -249,12 +337,20 @@ export default function useResponseTimeSeries(range: ResponseTimeRange = "") {
   const queryClient = useQueryClient();
   const key = queryKey(range);
 
-  // First fetch (or after the cache was dropped) pulls the full snapshot;
-  // every refetch after that only pulls the rows newer than what's cached.
-  const fetchSeries = () => {
+  // First fetch (or after the cache was dropped) streams the series into the
+  // cache as it arrives; every refetch after that only pulls the rows newer
+  // than what's cached.
+  const fetchSeries = (ctx: { signal: AbortSignal }) => {
     const prev = queryClient.getQueryData<ResponseTimeSeries | null>(key);
-    return prev ? fetchAppend(prev, range) : fetchSnapshot(range);
+    const stream = (partial: ResponseTimeSeries | null) =>
+      // ctx.signal is only read here: reading it makes react-query abort the
+      // fetch on unmount, which a short append doesn't need
+      fetchStream(range, partial, ctx.signal, (series) =>
+        queryClient.setQueryData(key, series),
+      );
+    if (!prev || prev.partial) return stream(prev ?? null);
+    return fetchAppend(prev, range, () => stream(null));
   };
 
-  return useLiveQuery(key, fetchSeries);
+  return useLiveQuery(key, fetchSeries, { structuralSharing: false });
 }

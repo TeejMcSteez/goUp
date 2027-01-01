@@ -1242,6 +1242,7 @@ paths:
         The first message after connecting is the same payload, read from the DB.
         The client may also send JSON requests `{"id":N,"type":"live"|"errors"|"uptime"|"rt", "errParams"|"uptimeParams"|"rtParams":{...}}`.
         live/errors/uptime reply with JSON `{"id":N,"type":...,"data":...}` (or `"error"` on failure); rt replies with a binary message: u32 LE id followed by an encodeFrame frame.
+        `{"id":N,"type":"plotRt","plotRt":{"from":unix,"to":unix}}` streams the range as it is read: any number of binary messages laid out like rt (first a snapshot frame, then append frames), ended by JSON `{"id":N,"type":"plotRt","data":{"frames":N}}` or an `"error"`. Merge frames by timestamp and service name, as neighbours may overlap. A new plotRt cancels the previous one.
       responses:
         "101":
           description: Switching Protocols; subsequent messages pushed to the client

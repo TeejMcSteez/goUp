@@ -326,6 +326,65 @@ func (q *Queries) GetRecentData(ctx context.Context) ([]ServiceDatum, error) {
 	return items, nil
 }
 
+const getRtPage = `-- name: GetRtPage :many
+SELECT id, service_name, service_response_time, timestamp FROM service_data
+WHERE id > ?1
+	AND service_response_time > 0
+	AND error <> 1
+	AND unixepoch(timestamp) BETWEEN CAST(?2 AS INTEGER) AND CAST(?3 AS INTEGER)
+ORDER BY id
+LIMIT ?4
+`
+
+type GetRtPageParams struct {
+	AfterID  int64
+	FromUnix int64
+	ToUnix   int64
+	PageSize int64
+}
+
+type GetRtPageRow struct {
+	ID                  int64
+	ServiceName         sql.NullString
+	ServiceResponseTime sql.NullInt64
+	Timestamp           sql.NullString
+}
+
+// One page of plottable samples with id > after_id, oldest first. from/to are
+// unix seconds, inclusive.
+func (q *Queries) GetRtPage(ctx context.Context, arg GetRtPageParams) ([]GetRtPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, getRtPage,
+		arg.AfterID,
+		arg.FromUnix,
+		arg.ToUnix,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetRtPageRow
+	for rows.Next() {
+		var i GetRtPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceName,
+			&i.ServiceResponseTime,
+			&i.Timestamp,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getServiceTlsStatus = `-- name: GetServiceTlsStatus :one
 SELECT service_name, fingerprint, not_after, subject, issuer, is_expired, chain, first_seen, last_checked FROM tls_status WHERE service_name = ? LIMIT 1
 `

@@ -31,7 +31,13 @@ export type WsRequest =
   | { type: "uptime"; uptimeParams: { range: string } }
   // rtParams.type 0: full snapshot, 1: snapshot of [from, to] (unix seconds
   // as strings, `to` defaults to the server's now)
-  | { type: "rt"; rtParams: { type: 0 } | { type: 1; from: string; to?: string } };
+  | { type: "rt"; rtParams: { type: 0 } | { type: 1; from: string; to?: string } }
+  | PlotRequest;
+
+// Answered with any number of binary frames, then a JSON reply; send it with
+// requestStream(). from/to are unix seconds and must be non-zero. The server
+// runs one of these per connection, a new one cancels the last.
+type PlotRequest = { type: "plotRt"; plotRt: { from: number; to: number } };
 
 // JSON reply to a request; hub broadcasts (LiveData) carry no "id".
 interface ReplyEnvelope {
@@ -42,12 +48,15 @@ interface ReplyEnvelope {
 }
 
 interface PendingRequest {
+  type: WsRequest["type"];
   payload: string;
   // false until it has gone out on an open socket
   sent: boolean;
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  // set for streams: takes each binary frame, and the JSON reply settles it
+  onFrame?: (frame: ArrayBuffer) => void;
 }
 
 function isReply(msg: unknown): msg is ReplyEnvelope {
@@ -64,7 +73,17 @@ export type LiveStatus = "connecting" | "open" | "closed";
 
 function refreshAggregates(queryClient: QueryClient) {
   for (const queryKey of REFETCHED_QUERY_KEYS) {
-    void queryClient.invalidateQueries({ queryKey });
+    void queryClient.invalidateQueries({
+      queryKey,
+      // Refetching would cancel a stream that's still filling the series, and
+      // on a short schedule it might never finish. It reads up to the newest
+      // row anyway.
+      predicate: ({ state }) =>
+        !(
+          state.fetchStatus === "fetching" &&
+          (state.data as { partial?: boolean } | null | undefined)?.partial
+        ),
+    });
   }
 }
 
@@ -142,7 +161,19 @@ export function createLiveConnection(queryClient: QueryClient) {
       return;
     }
     const id = new DataView(buf).getUint32(0, true);
-    settle(id, null, buf.slice(4));
+    const req = pending.get(id);
+    if (!req?.onFrame) {
+      settle(id, null, buf.slice(4));
+      return;
+    }
+    // the timeout covers the gap between frames, not the whole stream
+    clearTimeout(req.timer);
+    req.timer = startTimer(id, req.type);
+    try {
+      req.onFrame(buf.slice(4));
+    } catch (err) {
+      settle(id, err instanceof Error ? err : new Error(String(err)));
+    }
   }
 
   function handleText(text: string) {
@@ -208,25 +239,52 @@ export function createLiveConnection(queryClient: QueryClient) {
     failSent("Live connection closed");
   }
 
-  // Sends a request over the shared socket and resolves with its reply:
-  // the envelope's data for JSON replies, the frame bytes for "rt". Queued
-  // until the socket is open if it isn't yet.
-  function request<T>(req: WsRequest): Promise<T> {
+  function startTimer(id: number, type: WsRequest["type"]) {
+    return setTimeout(
+      () => settle(id, new Error(`Live ${type} request timed out`)),
+      REQUEST_TIMEOUT_MS,
+    );
+  }
+
+  function send<T>(
+    req: WsRequest,
+    onFrame?: (frame: ArrayBuffer) => void,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const id = nextId;
     nextId = nextId >= 0xffffffff ? 1 : nextId + 1;
     return new Promise<T>((resolve, reject) => {
       pending.set(id, {
+        type: req.type,
         payload: JSON.stringify({ ...req, id }),
         sent: false,
         resolve: resolve as (value: unknown) => void,
         reject,
-        timer: setTimeout(
-          () => settle(id, new Error(`Live ${req.type} request timed out`)),
-          REQUEST_TIMEOUT_MS,
-        ),
+        timer: startTimer(id, req.type),
+        onFrame,
       });
+      const abort = () => settle(id, new Error(`Live ${req.type} aborted`));
+      if (signal?.aborted) abort();
+      else signal?.addEventListener("abort", abort, { once: true });
       flush();
     });
+  }
+
+  // Sends a request over the shared socket and resolves with its reply:
+  // the envelope's data for JSON replies, the frame bytes for "rt". Queued
+  // until the socket is open if it isn't yet.
+  function request<T>(req: Exclude<WsRequest, PlotRequest>): Promise<T> {
+    return send<T>(req);
+  }
+
+  // Passes each frame to onFrame as it arrives and resolves once the server
+  // has sent them all. After an abort onFrame is not called again.
+  async function requestStream(
+    req: PlotRequest,
+    onFrame: (frame: ArrayBuffer) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await send(req, onFrame, signal);
   }
 
   // queryFn for LIVE_QUERY_KEY. While connecting it waits for the seed the
@@ -259,6 +317,7 @@ export function createLiveConnection(queryClient: QueryClient) {
     },
     getSnapshot: (): LiveStatus => status,
     request,
+    requestStream,
     fetchLive,
   };
 }

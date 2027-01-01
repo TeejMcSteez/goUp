@@ -11,6 +11,8 @@ interface LiveQueryOptions<TQueryFnData, TData> {
   // Pass a module-level function so react-query can memoise it.
   select?: (data: TQueryFnData) => TData;
   staleTime?: number;
+  // false skips react-query's deep compare, worth it for very large data
+  structuralSharing?: boolean;
 }
 
 // Wraps useQuery for data delivered over the /ws connection: either pushed
@@ -18,7 +20,7 @@ interface LiveQueryOptions<TQueryFnData, TData> {
 // liveConnection invalidates the key after a scheduler broadcast.
 export default function useLiveQuery<TQueryFnData, TData = TQueryFnData>(
   queryKey: QueryKey,
-  fetchFunction: () => Promise<TQueryFnData>,
+  fetchFunction: (ctx: { signal: AbortSignal }) => Promise<TQueryFnData>,
   options: LiveQueryOptions<TQueryFnData, TData> = {},
 ): LiveQueryResult<TData> {
   const { data, isLoading, error, refetch } = useQuery({

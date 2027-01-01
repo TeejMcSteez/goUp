@@ -2,6 +2,16 @@
 INSERT INTO service_data (service_url, service_name, service_description, service_HTTP_response, service_API_response, service_response_time, timestamp, error, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 -- name: GetAllData :many
 SELECT * FROM service_data;
+-- name: GetRtPage :many
+-- One page of plottable samples with id > after_id, oldest first. from/to are
+-- unix seconds, inclusive.
+SELECT id, service_name, service_response_time, timestamp FROM service_data
+WHERE id > sqlc.arg(after_id)
+	AND service_response_time > 0
+	AND error <> 1
+	AND unixepoch(timestamp) BETWEEN CAST(sqlc.arg(from_unix) AS INTEGER) AND CAST(sqlc.arg(to_unix) AS INTEGER)
+ORDER BY id
+LIMIT sqlc.arg(page_size);
 -- name: GetRecentData :many
 SELECT * FROM service_data WHERE id IN (
 	SELECT MAX(id) FROM service_data GROUP BY service_name
